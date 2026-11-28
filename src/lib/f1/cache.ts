@@ -9,6 +9,7 @@ import { parse_results } from './jolpica';
 import {
   get_cached_schedule, save_schedule,
   get_cached_drivers, save_drivers,
+  get_drivers_fetched_at, set_drivers_fetched_at,
   get_cached_results, save_results,
   get_prediction, get_predictions_for_session,
   get_score, save_score,
@@ -53,34 +54,41 @@ export async function refresh_schedule(season: number): Promise<F1RaceSchedule[]
 
 // ΓöÇΓöÇ Drivers (lazy fetch, cache forever) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
+// Long enough to stay off Jolpica, short enough to pick up mid-season driver changes.
+const DRIVERS_REFRESH_MS = 12 * 60 * 60 * 1000;
+
 export async function get_drivers(season: number): Promise<F1Driver[]> {
   const cached = await get_cached_drivers(season);
-  const has_unknown = cached?.some(d => d.constructor_name === 'Unknown');
+  const fetched_at = await get_drivers_fetched_at(season);
 
-  if (cached && !has_unknown) return cached;
+  if (cached && fetched_at && Date.now() - fetched_at < DRIVERS_REFRESH_MS) return cached;
 
   const adapter = get_f1_adapter();
   let drivers: F1Driver[];
   try {
     drivers = await adapter.fetch_drivers(season);
   } catch (error) {
-    // A Jolpica outage must not blank the picker when we already hold a list.
+    // A failed refresh must not blank the picker when we already hold a list.
     if (cached) {
-      console.error('F1 drivers: live fetch failed, serving cached list:', error);
+      console.error('F1 drivers: live fetch failed, serving saved list:', error);
       return cached;
     }
     throw error;
   }
 
-  // Only update DB if the fresh data actually has team info
+  // Before the season's first race nobody has a team yet; don't let that
+  // overwrite a saved list that has teams.
   const fresh_has_teams = drivers.some(d => d.constructor_name !== 'Unknown');
-  if (fresh_has_teams) {
-    await save_drivers(season, drivers);
-    return drivers;
+  const keep_cached = !!cached && (drivers.length === 0 || !fresh_has_teams);
+
+  if (!keep_cached && drivers.length > 0) await save_drivers(season, drivers);
+  try {
+    await set_drivers_fetched_at(season, Date.now());
+  } catch (error) {
+    console.error('F1 drivers: could not record refresh time:', error);
   }
 
-  // If fresh data also has no teams, return cached if available
-  return cached || drivers;
+  return keep_cached ? cached! : drivers;
 }
 
 // ΓöÇΓöÇ Results (fetch on reveal only, cache forever) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ

@@ -1,6 +1,5 @@
 'use client';
 
-import { fallback_drivers } from '@/lib/f1/fallback_drivers';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useSession } from 'next-auth/react';
@@ -232,13 +231,6 @@ export default function F1Page() {
       } catch (err) {
         last_error = err instanceof Error ? err.message : String(err);
       }
-    }
-    // Network or server down entirely: use the built-in grid so picks still work.
-    const fallback = fallback_drivers(season);
-    if (fallback.length > 0) {
-      set_drivers(fallback);
-      drivers_ref.current = fallback;
-      return;
     }
     set_drivers_error(last_error);
   }, [season]);

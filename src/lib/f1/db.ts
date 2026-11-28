@@ -188,6 +188,13 @@ async function init_f1_schema(): Promise<void> {
   `);
 
   await db.execute(`
+    CREATE TABLE IF NOT EXISTS f1_meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    )
+  `);
+
+  await db.execute(`
     CREATE TABLE IF NOT EXISTS f1_scratched_drivers (
       season INTEGER NOT NULL,
       round INTEGER NOT NULL,
@@ -460,14 +467,39 @@ export async function save_drivers(season: number, drivers: F1Driver[]): Promise
   await ensure_f1_schema();
   const db = get_client();
 
-  for (const d of drivers) {
-    await db.execute({
-      sql: `INSERT OR REPLACE INTO f1_drivers
+  // Replace the whole season list in one transaction, so drivers who left the
+  // grid (or reserves saved by older code) don't linger.
+  await db.batch([
+    { sql: 'DELETE FROM f1_drivers WHERE season = ?', args: [season] },
+    ...drivers.map(d => ({
+      sql: `INSERT INTO f1_drivers
             (season, driver_id, code, given_name, family_name, constructor_name, constructor_id)
             VALUES (?, ?, ?, ?, ?, ?, ?)`,
       args: [season, d.driver_id, d.code, d.given_name, d.family_name, d.constructor_name, d.constructor_id],
-    });
-  }
+    })),
+  ], 'write');
+}
+
+/** When the season's driver list was last fetched from Jolpica (ms), or null. */
+export async function get_drivers_fetched_at(season: number): Promise<number | null> {
+  await ensure_f1_schema();
+  const db = get_client();
+  const result = await db.execute({
+    sql: 'SELECT value FROM f1_meta WHERE key = ?',
+    args: [`drivers_fetched_at:${season}`],
+  });
+  if (result.rows.length === 0) return null;
+  const ms = Number(result.rows[0].value);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export async function set_drivers_fetched_at(season: number, ms: number): Promise<void> {
+  await ensure_f1_schema();
+  const db = get_client();
+  await db.execute({
+    sql: 'INSERT OR REPLACE INTO f1_meta (key, value) VALUES (?, ?)',
+    args: [`drivers_fetched_at:${season}`, String(ms)],
+  });
 }
 
 // ΓöÇΓöÇ Session Results CRUD ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ

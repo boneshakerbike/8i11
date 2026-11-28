@@ -7,39 +7,26 @@
 import type { SessionType } from './types';
 import { get_cached_results, get_scratched_drivers } from './db';
 import { get_drivers } from './cache';
-import { fallback_drivers } from './fallback_drivers';
+import { jolpica_fetch } from './jolpica';
 import { get_mr_bear_rookies } from '@/lib/db';
 
-const BASE = 'https://api.jolpi.ca/ergast/f1';
 const VERSTAPPEN_ID = 'max_verstappen';
 const BEAR_BOOST = 2;
 const ROOKIE_BOOST = 1;
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function jolpica_fetch(path: string): Promise<any> {
-  const res = await fetch(`${BASE}${path}`, {
-    headers: { 'Accept': 'application/json' },
-    next: { revalidate: 0 },
-    // A hung Jolpica must not run the function into its time limit.
-    signal: AbortSignal.timeout(4000),
-  });
-  if (!res.ok) throw new Error(`Jolpica: ${res.status} for ${path}`);
-  return (await res.json()).MRData;
-}
 
 // — Driver name map (for bear-name detection) ————————
 
 export async function get_driver_name_map(season: number): Promise<Record<string, string>> {
   // Cache-through: DB first, Jolpica only on a miss. Keeps this in step with the
   // driver list the rest of the F1 app uses, and survives a Jolpica outage.
-  let drivers;
+  // Names only feed the "bear" name boost, so a failure skips that boost
+  // rather than blocking picks.
+  let drivers: Awaited<ReturnType<typeof get_drivers>> = [];
   try {
     drivers = await get_drivers(season);
   } catch (error) {
-    console.error('Mr Bear: driver list failed, using built-in grid:', error);
-    drivers = fallback_drivers(season);
+    console.error('Mr Bear: driver list unavailable, skipping name boost:', error);
   }
-  if (drivers.length === 0) drivers = fallback_drivers(season);
   const map: Record<string, string> = {};
   for (const d of drivers) {
     map[d.driver_id] = `${d.given_name} ${d.family_name}`;
@@ -125,13 +112,8 @@ export async function get_qualifying_ranking(
     rounds_found++;
   }
 
-  // No form data at all (Jolpica down and nothing revealed): rank by the
-  // built-in grid order, which lists teams roughly by pace.
-  if (rounds_found === 0 && round > 1) {
-    return fallback_drivers(season).map(d => d.driver_id);
-  }
-
-  // Round 1 fallback: previous season championship standings
+  // No form data (round 1, or nothing saved and Jolpica unreachable):
+  // previous season championship standings
   if (rounds_found === 0) {
     const prev = season - 1;
     try {
