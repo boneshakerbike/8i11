@@ -17,6 +17,9 @@ async function jolpica_fetch(path: string): Promise<any> {
   const res = await fetch(url, {
     headers: { 'Accept': 'application/json' },
     next: { revalidate: 0 }, // no Next.js cache
+    // A hung Jolpica must not run the function into its time limit,
+    // or the cached/built-in fallbacks never get a chance to run.
+    signal: AbortSignal.timeout(4000),
   });
 
   if (!res.ok) {
