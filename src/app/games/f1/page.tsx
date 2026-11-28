@@ -473,12 +473,25 @@ export default function F1Page() {
   const handle_reveal = async (session_type: SessionType) => {
     set_revealing(session_type);
     try {
-      const res = await fetch('/api/f1/reveal', {
+      const post_reveal = (jolpica_data?: unknown) => fetch('/api/f1/reveal', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ season, round: selected_round, session_type, player_name }),
+        body: JSON.stringify({ season, round: selected_round, session_type, player_name, jolpica_data }),
       });
-      const data = await res.json();
+      let res = await post_reveal();
+      let data = await res.json();
+      // The F1 data API blocks our server, so fetch the results from this
+      // browser instead and hand them to the server to score.
+      if (!res.ok && typeof data.fetch_from_browser === 'string') {
+        const upstream = await fetch(data.fetch_from_browser, { headers: { Accept: 'application/json' } });
+        if (!upstream.ok) {
+          alert(`F1 data API error: ${upstream.status} (also blocked from this device)`);
+          return;
+        }
+        const payload = await upstream.json();
+        res = await post_reveal(payload.MRData);
+        data = await res.json();
+      }
       if (!res.ok) {
         alert(data.error || 'Failed to reveal');
         return;
