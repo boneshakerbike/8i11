@@ -7,6 +7,7 @@
 import type { SessionType } from './types';
 import { get_cached_results, get_scratched_drivers } from './db';
 import { get_drivers } from './cache';
+import { fallback_drivers } from './fallback_drivers';
 import { get_mr_bear_rookies } from '@/lib/db';
 
 const BASE = 'https://api.jolpi.ca/ergast/f1';
@@ -19,6 +20,8 @@ async function jolpica_fetch(path: string): Promise<any> {
   const res = await fetch(`${BASE}${path}`, {
     headers: { 'Accept': 'application/json' },
     next: { revalidate: 0 },
+    // A hung Jolpica must not run the function into its time limit.
+    signal: AbortSignal.timeout(4000),
   });
   if (!res.ok) throw new Error(`Jolpica: ${res.status} for ${path}`);
   return (await res.json()).MRData;
@@ -29,7 +32,14 @@ async function jolpica_fetch(path: string): Promise<any> {
 export async function get_driver_name_map(season: number): Promise<Record<string, string>> {
   // Cache-through: DB first, Jolpica only on a miss. Keeps this in step with the
   // driver list the rest of the F1 app uses, and survives a Jolpica outage.
-  const drivers = await get_drivers(season);
+  let drivers;
+  try {
+    drivers = await get_drivers(season);
+  } catch (error) {
+    console.error('Mr Bear: driver list failed, using built-in grid:', error);
+    drivers = fallback_drivers(season);
+  }
+  if (drivers.length === 0) drivers = fallback_drivers(season);
   const map: Record<string, string> = {};
   for (const d of drivers) {
     map[d.driver_id] = `${d.given_name} ${d.family_name}`;
@@ -80,22 +90,45 @@ export async function get_qualifying_ranking(
   const position_sums: Record<string, { total: number; count: number }> = {};
 
   let rounds_found = 0;
+  let jolpica_failures = 0;
   for (let r = round - 1; r >= 1 && rounds_found < 3; r--) {
+    // Revealed results are saved in the DB, so read those first and only go
+    // to Jolpica for rounds the group never revealed.
+    let positions: Array<{ id: string; pos: number }> = [];
     try {
-      const data = await jolpica_fetch(`/${season}/${r}/qualifying.json`);
-      const race = data.RaceTable?.Races?.[0];
-      const results = race?.QualifyingResults || [];
-      for (const qr of results) {
-        const id = qr.Driver.driverId;
-        const pos = parseInt(qr.position, 10);
-        if (!position_sums[id]) position_sums[id] = { total: 0, count: 0 };
-        position_sums[id].total += pos;
-        position_sums[id].count++;
+      const cached = await get_cached_results(season, r, 'qualifying' as SessionType);
+      if (cached && cached.results.length > 0) {
+        positions = cached.results.map(res => ({ id: res.driver_id, pos: res.position }));
       }
-      rounds_found++;
     } catch {
-      // Round may not have qualifying yet, skip
+      // DB read failed for this round, try Jolpica
     }
+    if (positions.length === 0 && jolpica_failures < 2) {
+      try {
+        const data = await jolpica_fetch(`/${season}/${r}/qualifying.json`);
+        const race = data.RaceTable?.Races?.[0];
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        positions = (race?.QualifyingResults || []).map((qr: any) => ({
+          id: qr.Driver.driverId as string, pos: parseInt(qr.position, 10),
+        }));
+      } catch {
+        // Stop hammering Jolpica once it is clearly down
+        jolpica_failures++;
+      }
+    }
+    if (positions.length === 0) continue;
+    for (const { id, pos } of positions) {
+      if (!position_sums[id]) position_sums[id] = { total: 0, count: 0 };
+      position_sums[id].total += pos;
+      position_sums[id].count++;
+    }
+    rounds_found++;
+  }
+
+  // No form data at all (Jolpica down and nothing revealed): rank by the
+  // built-in grid order, which lists teams roughly by pace.
+  if (rounds_found === 0 && round > 1) {
+    return fallback_drivers(season).map(d => d.driver_id);
   }
 
   // Round 1 fallback: previous season championship standings
