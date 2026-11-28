@@ -9,25 +9,41 @@ import type {
   F1DriverResult, SessionType,
 } from './types';
 
-const BASE = 'https://api.jolpi.ca/ergast/f1';
+export const JOLPICA_BASE = 'https://api.jolpi.ca/ergast/f1';
+const BASE = JOLPICA_BASE;
 
+// Since 21 Aug 2026 Jolpica blocks default User-Agents such as Node's "node"
+// with a Cloudflare 403. Every server request must name the app.
+// https://github.com/jolpica/jolpica-f1/discussions/386
+export const JOLPICA_USER_AGENT = 'F1PredictorsChampionship/1.1';
+
+/** Every server-side Jolpica call goes through here. Returns MRData. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function jolpica_fetch(path: string): Promise<any> {
+export async function jolpica_fetch(path: string): Promise<any> {
   const url = `${BASE}${path}`;
-  const res = await fetch(url, {
-    headers: { 'Accept': 'application/json' },
-    next: { revalidate: 0 }, // no Next.js cache
-    // A hung Jolpica must not run the function into its time limit,
-    // or the cached/built-in fallbacks never get a chance to run.
-    signal: AbortSignal.timeout(4000),
-  });
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, {
+      headers: { 'Accept': 'application/json', 'User-Agent': JOLPICA_USER_AGENT },
+      next: { revalidate: 0 }, // no Next.js cache
+      // A hung Jolpica must not run the function into its time limit,
+      // or the cached fallbacks never get a chance to run.
+      signal: AbortSignal.timeout(4000),
+    });
 
-  if (!res.ok) {
-    throw new Error(`Jolpica API error: ${res.status} ${res.statusText} for ${url}`);
+    // Rate limited (4/s burst, 500/hour): wait once, briefly, then give up.
+    if (res.status === 429 && attempt === 0) {
+      const wait_s = Math.min(Number(res.headers.get('retry-after')) || 1, 2);
+      await new Promise(r => setTimeout(r, wait_s * 1000));
+      continue;
+    }
+
+    if (!res.ok) {
+      throw new Error(`Jolpica API error: ${res.status} ${res.statusText} for ${url}`);
+    }
+
+    const data = await res.json();
+    return data.MRData;
   }
-
-  const data = await res.json();
-  return data.MRData;
 }
 
 export class JolpicaAdapter implements F1DataAdapter {
@@ -76,8 +92,16 @@ export class JolpicaAdapter implements F1DataAdapter {
       constructor_map = new Map();
     }
 
+    // drivers.json also lists reserve and FP1-only drivers, who never appear in
+    // the standings and have no team. Once standings exist, keep only drivers
+    // in them, so the picker shows the real grid.
+    const on_grid = constructor_map.size > 0
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ? drivers.filter((d: any) => constructor_map.has(d.driverId))
+      : drivers;
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return drivers.map((d: any) => {
+    return on_grid.map((d: any) => {
       const constructor = constructor_map.get(d.driverId);
       return {
         driver_id: d.driverId,

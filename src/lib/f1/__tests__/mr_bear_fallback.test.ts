@@ -1,6 +1,6 @@
 /**
- * Mr Bear must still pick when Jolpica is down: saved qualifying results
- * first, then the built-in grid.
+ * Mr Bear ranks from saved qualifying results first, and reports an honest
+ * error (no invented data) when there is nothing to rank from.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
@@ -16,22 +16,23 @@ const quali = (ids: string[]) => ({
   results: ids.map((driver_id, i) => ({ driver_id, position: i + 1 })),
 });
 
-describe('Mr Bear with Jolpica down', () => {
+describe('Mr Bear with Jolpica unreachable', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('blocked'); }));
   });
 
-  it('ranks from saved qualifying results', async () => {
-    get_cached_results.mockImplementation(async (_s: number, r: number) =>
-      r === 21 ? quali(['russell', 'norris', 'piastri']) : null);
-    await expect(get_qualifying_ranking(2026, 22)).resolves.toEqual(['russell', 'norris', 'piastri']);
+  it('ranks from saved qualifying results and still picks without the driver list', async () => {
+    get_cached_results.mockImplementation(async (_s: number, r: number, st: string) =>
+      r === 21 && st === 'qualifying' ? quali(['russell', 'norris', 'piastri', 'leclerc']) : null);
+    await expect(get_qualifying_ranking(2026, 22)).resolves.toEqual(['russell', 'norris', 'piastri', 'leclerc']);
+    const picks = await generate_picks(2026, 22, 'qualifying');
+    expect([picks.p1, picks.p2, picks.p3]).toEqual(['russell', 'norris', 'piastri']);
   });
 
-  it('falls back to the built-in grid and still makes picks', async () => {
+  it('reports an honest error when there is no data at all', async () => {
     get_cached_results.mockResolvedValue(null);
-    const picks = await generate_picks(2026, 22, 'qualifying');
-    expect(picks.p1).toBe('norris');
-    expect(new Set([picks.p1, picks.p2, picks.p3]).size).toBe(3);
+    await expect(generate_picks(2026, 22, 'qualifying')).rejects.toThrow('Not enough data');
   });
 });
