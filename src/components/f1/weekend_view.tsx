@@ -44,6 +44,8 @@ interface WeekendViewProps {
   race: F1RaceSchedule;
   sessions: SessionInfo[];
   drivers: F1Driver[];
+  drivers_error?: string | null;
+  on_retry_drivers?: () => void;
   revealed_data: Record<string, RevealData>;
   active_form: string | null; // session_type being predicted
   on_predict_click: (session_type: SessionType) => void;
@@ -72,7 +74,7 @@ function format_date(date_str: string): string {
 }
 
 export default function WeekendView({
-  race, sessions, drivers, revealed_data, active_form,
+  race, sessions, drivers, drivers_error = null, on_retry_drivers, revealed_data, active_form,
   on_predict_click, on_predict_cancel, on_predict_submit, on_lock,
   on_reveal, submitting, revealing, on_back, roster_empty = false, is_admin = false,
   on_podium_ceremony,
@@ -304,6 +306,8 @@ export default function WeekendView({
               {show_form && (
                 <PredictionForm
                   drivers={drivers}
+                  drivers_error={drivers_error}
+                  on_retry_drivers={on_retry_drivers}
                   session_type={session.session_type}
                   on_submit={(p1, p2, p3, fl) => on_predict_submit(session.session_type, p1, p2, p3, fl)}
                   on_cancel={on_predict_cancel}

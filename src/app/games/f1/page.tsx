@@ -44,6 +44,7 @@ export default function F1Page() {
   const [races, set_races] = useState<F1RaceSchedule[]>([]);
   const [cancelled_rounds, set_cancelled_rounds] = useState<F1CancelledRound[]>([]);
   const [drivers, set_drivers] = useState<F1Driver[]>([]);
+  const [drivers_error, set_drivers_error] = useState<string | null>(null);
   const [selected_round, set_selected_round] = useState<number | null>(null);
   const [sessions, set_sessions] = useState<SessionInfo[]>([]);
   const [standings, set_standings] = useState<LeaderboardEntry[]>([]);
@@ -210,13 +211,31 @@ export default function F1Page() {
 
   useEffect(() => { refresh_schedule(); }, [refresh_schedule]);
 
-  // Fetch drivers
-  useEffect(() => {
-    fetch(`/api/f1/drivers?season=${season}`)
-      .then(res => res.json())
-      .then(data => { const d = data.drivers || []; set_drivers(d); drivers_ref.current = d; })
-      .catch(() => {}); // non-critical, form will show empty
+  // Fetch drivers. A failed or empty load leaves the prediction form unusable,
+  // so retry a few times and surface the error instead of failing silently.
+  const load_drivers = useCallback(async () => {
+    set_drivers_error(null);
+    const delays = [0, 1000, 3000];
+    let last_error = 'Unknown error';
+    for (const delay of delays) {
+      if (delay) await new Promise(r => setTimeout(r, delay));
+      try {
+        const res = await fetch(`/api/f1/drivers?season=${season}`);
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const d: F1Driver[] = Array.isArray(data.drivers) ? data.drivers : [];
+        if (d.length === 0) throw new Error(`No drivers listed for ${season}`);
+        set_drivers(d);
+        drivers_ref.current = d;
+        return;
+      } catch (err) {
+        last_error = err instanceof Error ? err.message : String(err);
+      }
+    }
+    set_drivers_error(last_error);
   }, [season]);
+
+  useEffect(() => { load_drivers(); }, [load_drivers]);
 
   // Fetch leaderboard
   const refresh_leaderboard = useCallback(() => {
@@ -731,9 +750,14 @@ export default function F1Page() {
                 race={selected_race}
                 sessions={sessions}
                 drivers={drivers}
+                drivers_error={drivers_error}
+                on_retry_drivers={load_drivers}
                 revealed_data={revealed_data}
                 active_form={active_form}
-                on_predict_click={(st) => set_active_form(st)}
+                on_predict_click={(st) => {
+                  set_active_form(st);
+                  if (drivers_ref.current.length === 0) load_drivers();
+                }}
                 on_predict_cancel={() => set_active_form(null)}
                 on_predict_submit={handle_predict}
                 on_lock={handle_lock}

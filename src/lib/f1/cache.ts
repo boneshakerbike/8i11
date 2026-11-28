@@ -59,7 +59,17 @@ export async function get_drivers(season: number): Promise<F1Driver[]> {
   if (cached && !has_unknown) return cached;
 
   const adapter = get_f1_adapter();
-  const drivers = await adapter.fetch_drivers(season);
+  let drivers: F1Driver[];
+  try {
+    drivers = await adapter.fetch_drivers(season);
+  } catch (error) {
+    // A Jolpica outage must not blank the picker when we already hold a list.
+    if (cached) {
+      console.error('F1 drivers: live fetch failed, serving cached list:', error);
+      return cached;
+    }
+    throw error;
+  }
 
   // Only update DB if the fresh data actually has team info
   const fresh_has_teams = drivers.some(d => d.constructor_name !== 'Unknown');
