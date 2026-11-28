@@ -5,6 +5,7 @@
  */
 
 import { get_f1_adapter } from './adapter';
+import { parse_results } from './jolpica';
 import {
   get_cached_schedule, save_schedule,
   get_cached_drivers, save_drivers,
@@ -85,10 +86,23 @@ export async function get_drivers(season: number): Promise<F1Driver[]> {
 // ΓöÇΓöÇ Results (fetch on reveal only, cache forever) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 export async function get_or_fetch_results(
-  season: number, round: number, session_type: SessionType
+  season: number, round: number, session_type: SessionType,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  browser_data?: any
 ): Promise<F1SessionResult> {
   const cached = await get_cached_results(season, round, session_type);
   if (cached) return cached;
+
+  // Jolpica blocks Vercel's servers (403), so the browser fetches the payload
+  // itself and hands it over. Same parser as the server path.
+  if (browser_data) {
+    const result = parse_results(browser_data, season, round, session_type);
+    if (result.results.length < 3) {
+      throw new Error(`Results for ${season} round ${round} ${session_type} look incomplete. Try again shortly.`);
+    }
+    await save_results(result, 'jolpica-browser');
+    return result;
+  }
 
   const adapter = get_f1_adapter();
   const result = await adapter.fetch_results(season, round, session_type);
@@ -156,14 +170,16 @@ export function compute_score(
 // ΓöÇΓöÇ Reveal Flow (fetch + score all predictions) ΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇΓöÇ
 
 export async function reveal_session(
-  season: number, round: number, session_type: SessionType, player_name: string
+  season: number, round: number, session_type: SessionType, player_name: string,
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  browser_data?: any
 ): Promise<{
   results: F1SessionResult;
   prediction: F1Prediction | null;
   score: F1Score | null;
 }> {
   // 1. Fetch results (cache-through ΓÇö only hits API if not cached)
-  const results = await get_or_fetch_results(season, round, session_type);
+  const results = await get_or_fetch_results(season, round, session_type, browser_data);
 
   // 2. Get this player's prediction
   const prediction = await get_prediction(season, round, session_type, player_name);

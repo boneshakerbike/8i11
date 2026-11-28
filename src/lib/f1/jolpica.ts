@@ -93,96 +93,111 @@ export class JolpicaAdapter implements F1DataAdapter {
   async fetch_results(
     season: number, round: number, session_type: SessionType
   ): Promise<F1SessionResult> {
-    // Sprint qualifying uses sprint results sorted by grid position (starting order = SQ finishing order)
-    const endpoint = session_type === 'qualifying'
-      ? `/${season}/${round}/qualifying.json`
-      : session_type === 'sprint' || session_type === 'sprint_qualifying'
-        ? `/${season}/${round}/sprint.json`
-        : `/${season}/${round}/results.json`;
+    const data = await jolpica_fetch(results_endpoint(season, round, session_type));
+    return parse_results(data, season, round, session_type);
+  }
+}
 
-    const data = await jolpica_fetch(endpoint);
-    const race = data.RaceTable?.Races?.[0];
+/** Jolpica path for a session's results. Also used by the browser fallback. */
+export function results_endpoint(season: number, round: number, session_type: SessionType): string {
+  // Sprint qualifying uses sprint results sorted by grid position (starting order = SQ finishing order)
+  return session_type === 'qualifying'
+    ? `/${season}/${round}/qualifying.json`
+    : session_type === 'sprint' || session_type === 'sprint_qualifying'
+      ? `/${season}/${round}/sprint.json`
+      : `/${season}/${round}/results.json`;
+}
 
-    if (!race) {
-      throw new Error(`Results not yet available for ${season} round ${round} ${session_type} — the F1 data API may still be processing. Try again in a couple of hours.`);
-    }
+export function results_url(season: number, round: number, session_type: SessionType): string {
+  return `${BASE}${results_endpoint(season, round, session_type)}`;
+}
 
-    if (session_type === 'sprint_qualifying') {
-      const sprint_results = race.SprintResults || [];
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const sorted_by_grid = [...sprint_results].sort((a: any, b: any) =>
-        parseInt(a.grid || '0', 10) - parseInt(b.grid || '0', 10)
-      );
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const results: F1DriverResult[] = sorted_by_grid.map((r: any, idx: number) => ({
-        position: idx + 1,
-        driver_id: r.Driver.driverId,
-        driver_code: r.Driver.code || r.Driver.driverId.substring(0, 3).toUpperCase(),
-        given_name: r.Driver.givenName,
-        family_name: r.Driver.familyName,
-        constructor_id: r.Constructor?.constructorId || '',
-        constructor_name: r.Constructor?.name || '',
-        grid: parseInt(r.grid || '0', 10),
-        laps: 0,
-        status: 'Finished',
-        time_text: null,
-        fastest_lap_rank: null,
-      }));
-      return {
-        season, round, session_type: 'sprint_qualifying' as SessionType,
-        race_name: race.raceName, results, fastest_lap_driver_id: null,
-      };
-    }
+/** Parse a Jolpica MRData payload into session results. */
+export function parse_results(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  data: any, season: number, round: number, session_type: SessionType
+): F1SessionResult {
+  const race = data.RaceTable?.Races?.[0];
 
-    const raw_results = session_type === 'qualifying'
-      ? race.QualifyingResults || []
-      : session_type === 'sprint'
-        ? race.SprintResults || []
-        : race.Results || [];
+  if (!race) {
+    throw new Error(`Results not yet available for ${season} round ${round} ${session_type} — the F1 data API may still be processing. Try again in a couple of hours.`);
+  }
 
-    // Find fastest lap holder for race results
-    let fastest_lap_driver_id: string | null = null;
-    if (session_type === 'race') {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const fl = raw_results.find((r: any) => r.FastestLap?.rank === '1');
-      if (fl) fastest_lap_driver_id = fl.Driver.driverId;
-    }
-
+  if (session_type === 'sprint_qualifying') {
+    const sprint_results = race.SprintResults || [];
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const results: F1DriverResult[] = raw_results.map((r: any) => {
-      let time_text: string | null = null;
-
-      if (session_type === 'qualifying') {
-        // Best qualifying time: Q3 > Q2 > Q1
-        time_text = r.Q3 || r.Q2 || r.Q1 || null;
-      } else {
-        // Race/Sprint: winner gets absolute time, others get gap
-        time_text = r.Time?.time || r.status || null;
-      }
-
-      return {
-        position: parseInt(r.position, 10),
-        driver_id: r.Driver.driverId,
-        driver_code: r.Driver.code || r.Driver.driverId.substring(0, 3).toUpperCase(),
-        given_name: r.Driver.givenName,
-        family_name: r.Driver.familyName,
-        constructor_id: r.Constructor?.constructorId || '',
-        constructor_name: r.Constructor?.name || '',
-        grid: parseInt(r.grid || '0', 10),
-        laps: parseInt(r.laps || '0', 10),
-        status: r.status || 'Finished',
-        time_text,
-        fastest_lap_rank: r.FastestLap?.rank ? parseInt(r.FastestLap.rank, 10) : null,
-      };
-    });
-
+    const sorted_by_grid = [...sprint_results].sort((a: any, b: any) =>
+      parseInt(a.grid || '0', 10) - parseInt(b.grid || '0', 10)
+    );
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const results: F1DriverResult[] = sorted_by_grid.map((r: any, idx: number) => ({
+      position: idx + 1,
+      driver_id: r.Driver.driverId,
+      driver_code: r.Driver.code || r.Driver.driverId.substring(0, 3).toUpperCase(),
+      given_name: r.Driver.givenName,
+      family_name: r.Driver.familyName,
+      constructor_id: r.Constructor?.constructorId || '',
+      constructor_name: r.Constructor?.name || '',
+      grid: parseInt(r.grid || '0', 10),
+      laps: 0,
+      status: 'Finished',
+      time_text: null,
+      fastest_lap_rank: null,
+    }));
     return {
-      season,
-      round,
-      session_type,
-      race_name: race.raceName,
-      results,
-      fastest_lap_driver_id,
+      season, round, session_type: 'sprint_qualifying' as SessionType,
+      race_name: race.raceName, results, fastest_lap_driver_id: null,
     };
   }
+
+  const raw_results = session_type === 'qualifying'
+    ? race.QualifyingResults || []
+    : session_type === 'sprint'
+      ? race.SprintResults || []
+      : race.Results || [];
+
+  // Find fastest lap holder for race results
+  let fastest_lap_driver_id: string | null = null;
+  if (session_type === 'race') {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const fl = raw_results.find((r: any) => r.FastestLap?.rank === '1');
+    if (fl) fastest_lap_driver_id = fl.Driver.driverId;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const results: F1DriverResult[] = raw_results.map((r: any) => {
+    let time_text: string | null = null;
+
+    if (session_type === 'qualifying') {
+      // Best qualifying time: Q3 > Q2 > Q1
+      time_text = r.Q3 || r.Q2 || r.Q1 || null;
+    } else {
+      // Race/Sprint: winner gets absolute time, others get gap
+      time_text = r.Time?.time || r.status || null;
+    }
+
+    return {
+      position: parseInt(r.position, 10),
+      driver_id: r.Driver.driverId,
+      driver_code: r.Driver.code || r.Driver.driverId.substring(0, 3).toUpperCase(),
+      given_name: r.Driver.givenName,
+      family_name: r.Driver.familyName,
+      constructor_id: r.Constructor?.constructorId || '',
+      constructor_name: r.Constructor?.name || '',
+      grid: parseInt(r.grid || '0', 10),
+      laps: parseInt(r.laps || '0', 10),
+      status: r.status || 'Finished',
+      time_text,
+      fastest_lap_rank: r.FastestLap?.rank ? parseInt(r.FastestLap.rank, 10) : null,
+    };
+  });
+
+  return {
+    season,
+    round,
+    session_type,
+    race_name: race.raceName,
+    results,
+    fastest_lap_driver_id,
+  };
 }

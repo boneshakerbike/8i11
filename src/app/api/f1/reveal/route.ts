@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { refresh_schedule, reveal_session } from '@/lib/f1/cache';
 import { get_roster, get_predictions_for_session } from '@/lib/f1/db';
+import { results_url } from '@/lib/f1/jolpica';
 import type { SessionType } from '@/lib/f1/types';
 
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { season, round, session_type, player_name } = body;
+    const { season, round, session_type, player_name, jolpica_data } = body;
 
     if (!season || !round || !session_type || !player_name) {
       return NextResponse.json(
@@ -31,10 +32,31 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    const { results, prediction, score } = await reveal_session(season, round, st, player_name);
+    let revealed;
+    try {
+      revealed = await reveal_session(season, round, st, player_name, jolpica_data);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : '';
+      // Jolpica refuses Vercel's servers. Ask the browser to fetch the
+      // results itself (Jolpica allows CORS) and send them back.
+      if (!jolpica_data && msg.startsWith('Jolpica API error')) {
+        console.error('F1 reveal: Jolpica refused the server, asking browser to fetch:', msg);
+        return NextResponse.json(
+          { error: msg, fetch_from_browser: results_url(season, round, st) },
+          { status: 502 }
+        );
+      }
+      throw error;
+    }
+    const { results, prediction, score } = revealed;
 
     if (st === 'race') {
-      await refresh_schedule(season);
+      // Schedule refresh also calls Jolpica; it must not undo a saved reveal.
+      try {
+        await refresh_schedule(season);
+      } catch (error) {
+        console.error('F1 reveal: schedule refresh failed:', error);
+      }
     }
 
     return NextResponse.json({
