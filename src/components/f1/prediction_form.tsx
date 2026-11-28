@@ -10,6 +10,8 @@ interface PredictionFormProps {
   on_cancel: () => void;
   submitting: boolean;
   existing_prediction?: { p1: string; p2: string; p3: string; fastest_lap: string | null } | null;
+  drivers_error?: string | null;
+  on_retry_drivers?: () => void;
 }
 
 function DriverTypeAhead({
@@ -18,12 +20,16 @@ function DriverTypeAhead({
   drivers,
   excluded,
   on_change,
+  drivers_error,
+  on_retry_drivers,
 }: {
   label: string;
   value: string;
   drivers: F1Driver[];
   excluded: string[];
   on_change: (id: string) => void;
+  drivers_error?: string | null;
+  on_retry_drivers?: () => void;
 }) {
   const [query, set_query] = useState('');
   const [open, set_open] = useState(false);
@@ -98,7 +104,26 @@ function DriverTypeAhead({
           zIndex: 100,
           marginTop: '2px',
         }}>
-          {filtered.length === 0 ? (
+          {drivers.length === 0 ? (
+            <div style={{ padding: '0.5rem', color: '#d1d5db', fontSize: '0.85rem' }}>
+              {drivers_error ? (
+                <>
+                  Driver list didn&apos;t load ({drivers_error}).{' '}
+                  {on_retry_drivers && (
+                    <button
+                      onClick={on_retry_drivers}
+                      style={{
+                        background: 'none', border: 'none', color: '#e10600', fontWeight: 700,
+                        cursor: 'pointer', fontSize: '0.85rem', padding: 0, textDecoration: 'underline',
+                      }}
+                    >
+                      Retry
+                    </button>
+                  )}
+                </>
+              ) : 'Loading drivers...'}
+            </div>
+          ) : filtered.length === 0 ? (
             <div style={{ padding: '0.5rem', color: '#d1d5db', fontSize: '0.85rem' }}>No matches</div>
           ) : (
             filtered.map(d => (
@@ -134,7 +159,9 @@ function DriverTypeAhead({
 
 export default function PredictionForm({
   drivers, session_type, on_submit, on_cancel, submitting, existing_prediction,
+  drivers_error = null, on_retry_drivers,
 }: PredictionFormProps) {
+  const retry = { drivers_error, on_retry_drivers };
   const [p1, set_p1] = useState(existing_prediction?.p1 || '');
   const [p2, set_p2] = useState(existing_prediction?.p2 || '');
   const [p3, set_p3] = useState(existing_prediction?.p3 || '');
@@ -157,15 +184,15 @@ export default function PredictionForm({
       </h3>
 
       <DriverTypeAhead label="P1 - Winner" value={p1} drivers={drivers}
-        excluded={selected.filter(s => s !== p1)} on_change={set_p1} />
+        excluded={selected.filter(s => s !== p1)} on_change={set_p1} {...retry} />
       <DriverTypeAhead label="P2 - Second" value={p2} drivers={drivers}
-        excluded={selected.filter(s => s !== p2)} on_change={set_p2} />
+        excluded={selected.filter(s => s !== p2)} on_change={set_p2} {...retry} />
       <DriverTypeAhead label="P3 - Third" value={p3} drivers={drivers}
-        excluded={selected.filter(s => s !== p3)} on_change={set_p3} />
+        excluded={selected.filter(s => s !== p3)} on_change={set_p3} {...retry} />
 
       {is_race && (
         <DriverTypeAhead label="Fastest Lap (+3 bonus)" value={fastest_lap} drivers={drivers}
-          excluded={[]} on_change={set_fastest_lap} />
+          excluded={[]} on_change={set_fastest_lap} {...retry} />
       )}
 
       <div style={{ display: 'flex', gap: '0.75rem', marginTop: '1rem' }}>
