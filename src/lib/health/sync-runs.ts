@@ -70,18 +70,37 @@ const mt_time = (s: number) => new Date(s * 1000).toLocaleString('en-US', {
   timeZone: 'America/Denver', weekday: 'short', hour: 'numeric', minute: '2-digit',
 });
 
-/** One line for the page. Late beats failed: a job that stopped running is the bigger problem. */
-export function sync_health(run: SyncRun | null, now_s: number): SyncHealth {
+/**
+ * The job name for a COROS pull outside the daily job: Sync now, and the
+ * pulls when the Coach page opens or a session starts.
+ */
+export const COROS_JOB = 'coros';
+
+/**
+ * One line for the page. Late beats failed: a job that stopped running is the
+ * bigger problem. When a COROS pull ran after the daily job (`coros_run`), its
+ * result replaces the daily job's COROS step, so a later good pull clears a
+ * midday failure and a later failed pull is shown. Lateness still follows the
+ * daily job alone, since only it syncs Oura and computes trends.
+ */
+export function sync_health(run: SyncRun | null, now_s: number, coros_run: SyncRun | null = null): SyncHealth {
   if (!run) return { level: 'never', message: 'Daily sync has not run yet. It runs each day at noon Mountain Time.' };
   const hours = Math.floor((now_s - run.finished_at) / 3600);
   if (hours >= STALE_AFTER_HOURS) {
     return { level: 'late', message: `Daily sync last ran ${hours} hours ago (${mt_time(run.finished_at)}). It should run every day around midday.` };
   }
-  const failed = run.steps.filter(s => !s.ok);
+  const daily_coros = run.steps.find(s => s.step === 'coros');
+  const later = coros_run && coros_run.finished_at > run.finished_at ? coros_run : null;
+  const later_coros = later?.steps.find(s => s.step === 'coros');
+  const steps = later && later_coros
+    ? run.steps.map(s => (s.step === 'coros' ? { ...later_coros, step: `coros (${mt_time(later.finished_at)})` } : s))
+    : run.steps;
+  const failed = steps.filter(s => !s.ok);
   if (failed.length > 0) {
     return { level: 'problem', message: `Daily sync ran ${mt_time(run.finished_at)} with problems: ${failed.map(s => `${s.step}: ${s.detail}`).join('; ')}` };
   }
-  return { level: 'ok', message: `Daily sync ran ${mt_time(run.finished_at)}.` };
+  const recovered = later && later_coros?.ok && daily_coros && !daily_coros.ok ? ` COROS synced again ${mt_time(later.finished_at)}.` : '';
+  return { level: 'ok', message: `Daily sync ran ${mt_time(run.finished_at)}.${recovered}` };
 }
 
 /** Run one step; an exception becomes a failed step instead of stopping the others. */

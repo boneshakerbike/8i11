@@ -22,7 +22,7 @@ import {
 } from '@/lib/coros/data';
 import { STRENGTH_SPORT_TYPE } from '@/lib/coros/classify';
 import { shift_date } from '@/lib/coaching/day';
-import type { SyncStep } from '@/lib/health/sync-runs';
+import { COROS_JOB, record_sync_run, type SyncStep } from '@/lib/health/sync-runs';
 
 const compact = (date: string) => date.replaceAll('-', '');
 
@@ -189,4 +189,21 @@ export async function sync_coros(db: LibsqlClient, origin: string, today: string
     }
     return { step: 'coros', ok: false, detail: describe_coros_error(err) };
   }
+}
+
+/**
+ * sync_coros outside the daily job (Sync now, Coach page open, session
+ * start), logged as a COROS_JOB run so the sync status line shows the newest
+ * COROS result, not only the midday one. A failed log write is reported in
+ * the server log and never changes the result. Never throws.
+ */
+export async function sync_coros_now(db: LibsqlClient, origin: string, today: string): Promise<SyncStep> {
+  const started_at = Math.floor(Date.now() / 1000);
+  const step = await sync_coros(db, origin, today);
+  try {
+    await record_sync_run(db, { job: COROS_JOB, started_at, finished_at: Math.floor(Date.now() / 1000), ok: step.ok, steps: [step] });
+  } catch (err) {
+    console.error('Could not record COROS sync:', err);
+  }
+  return step;
 }
