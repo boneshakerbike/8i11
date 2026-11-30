@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createClient, type Client } from '@libsql/client';
 import type { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
-import { pull_coros_week } from '@/lib/coros/sync';
+import { PREVIEW_CHARS, pull_coros_week, unparsed_preview } from '@/lib/coros/sync';
 import { get_coros_activities, get_coros_days, save_coros_activities, save_coros_days } from '@/lib/coros/data';
 import * as F from './fixtures';
 
@@ -55,8 +55,20 @@ describe('pull_coros_week', () => {
     }), '2026-01-03');
     expect(pull.warnings).toEqual([
       'queryRestingHeartRate: rate limited',
-      'querySportRecords: text returned but nothing parsed (format change?)',
+      'querySportRecords: text returned but nothing parsed (format change?): "A brand new layout nobody has seen"',
     ]);
+  });
+
+  it('shows the start of unreadable text on one line, cut to a preview', () => {
+    const long = `Line one\n\n  ${'x'.repeat(200)}`;
+    const preview = unparsed_preview({ content: [{ type: 'text' }] }, long);
+    expect(preview).toBe(`"Line one ${'x'.repeat(PREVIEW_CHARS - 9)}..."`);
+  });
+
+  it('keeps escape sequences visible and notes extra blocks', () => {
+    // A JSON string literal with a trailing newline is not unwrapped, so its \n stays literal
+    expect(unparsed_preview({ content: [{ type: 'text' }, { type: 'text' }] }, '"Recovery:\\n82%"\n'))
+      .toBe('[2 blocks] ""Recovery:\\n82%""');
   });
 
   it('does not flag a genuinely empty week', async () => {
