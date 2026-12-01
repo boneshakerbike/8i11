@@ -9,7 +9,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { build_data_injection, ManualInputs } from '@/lib/coaching/data-injection';
 import { get_client } from '@/lib/db';
-import { sync_coros } from '@/lib/coros/sync';
+import { sync_coros_now } from '@/lib/coros/sync';
 import { coros_origin } from '@/lib/coros/mcp-client';
 
 export const maxDuration = 60;
@@ -21,7 +21,7 @@ const COROS_REFRESH_MS = 20_000;
 async function refresh_coros(origin: string, today: string): Promise<string | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<string>(resolve => { timer = setTimeout(() => resolve('took too long'), COROS_REFRESH_MS); });
-  const refresh = sync_coros(get_client(), coros_origin(origin), today).then(step => (step.ok ? null : step.detail));
+  const refresh = sync_coros_now(get_client(), coros_origin(origin), today).then(step => (step.ok ? null : step.detail));
   try {
     return await Promise.race([refresh, timeout]);
   } finally {

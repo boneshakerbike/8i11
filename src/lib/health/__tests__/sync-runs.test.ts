@@ -24,6 +24,47 @@ describe('sync_health', () => {
     expect(h).toEqual({ level: 'problem', message: 'Daily sync ran Tue 12:02 PM with problems: coros: COROS needs reconnecting' });
   });
 
+  describe('with a later COROS pull', () => {
+    const failed_daily = run({ ok: false, steps: [
+      { step: 'oura', ok: true, detail: '1 days synced' },
+      { step: 'coros', ok: false, detail: 'coros: 0 days, 0 activities; querySportRecords: text returned but nothing parsed' },
+    ] });
+    // 2026-10-14 13:40 UTC = Wed 7:40 AM Mountain
+    const LATER = Date.UTC(2026, 9, 14, 13, 40) / 1000;
+    const coros = (ok: boolean, finished_at = LATER): SyncRun => ({
+      job: 'coros', started_at: finished_at - 10, finished_at, ok,
+      steps: [{ step: 'coros', ok, detail: ok ? '7 days, 3 activities' : 'COROS needs reconnecting' }],
+    });
+
+    it('clears a midday COROS failure once a later pull succeeds', () => {
+      expect(sync_health(failed_daily, LATER + 60, coros(true))).toEqual({
+        level: 'ok', message: 'Daily sync ran Tue 12:02 PM. COROS synced again Wed 7:40 AM.',
+      });
+    });
+
+    it('shows a later failed pull in place of a good midday one', () => {
+      expect(sync_health(run(), LATER + 60, coros(false))).toEqual({
+        level: 'problem', message: 'Daily sync ran Tue 12:02 PM with problems: coros (Wed 7:40 AM): COROS needs reconnecting',
+      });
+    });
+
+    it('keeps other failed steps', () => {
+      const both = run({ ok: false, steps: [{ step: 'oura', ok: false, detail: 'Oura is not connected' }, failed_daily.steps[1]] });
+      expect(sync_health(both, LATER + 60, coros(true))).toEqual({
+        level: 'problem', message: 'Daily sync ran Tue 12:02 PM with problems: oura: Oura is not connected',
+      });
+    });
+
+    it('ignores a pull from before the daily run', () => {
+      expect(sync_health(failed_daily, LATER, coros(true, FINISHED - 3600)).level).toBe('problem');
+      expect(sync_health(run(), FINISHED + 60, coros(false, FINISHED - 3600)).level).toBe('ok');
+    });
+
+    it('stays late when the daily job stopped, however fresh COROS is', () => {
+      expect(sync_health(run(), FINISHED + 27 * 3600, coros(true, FINISHED + 26 * 3600)).level).toBe('late');
+    });
+  });
+
   it('calls a run older than 26 hours late, even if it was fine', () => {
     const h = sync_health(run(), FINISHED + 27 * 3600);
     expect(h.level).toBe('late');

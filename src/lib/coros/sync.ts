@@ -22,9 +22,25 @@ import {
 } from '@/lib/coros/data';
 import { STRENGTH_SPORT_TYPE } from '@/lib/coros/classify';
 import { shift_date } from '@/lib/coaching/day';
-import type { SyncStep } from '@/lib/health/sync-runs';
+import { COROS_JOB, record_sync_run, type SyncStep } from '@/lib/health/sync-runs';
 
 const compact = (date: string) => date.replaceAll('-', '');
+
+/** Characters of unreadable text shown in a sync warning: enough to see the new shape. */
+export const PREVIEW_CHARS = 80;
+
+/**
+ * The start of a reply the parser could not read, so the sync line itself
+ * shows what COROS sent. Whitespace is collapsed to one line; escape
+ * sequences such as a literal \n are left visible, since they are often the
+ * clue. Notes the block count when it is not the usual one text block.
+ */
+export function unparsed_preview(result: { content?: Array<{ type: string }> }, text: string): string {
+  const blocks = result.content?.length ?? 0;
+  const one_line = text.replace(/\s+/g, ' ').trim();
+  const cut = one_line.length > PREVIEW_CHARS ? `${one_line.slice(0, PREVIEW_CHARS)}...` : one_line;
+  return `${blocks === 1 ? '' : `[${blocks} blocks] `}"${cut}"`;
+}
 
 export interface CorosPull {
   days: CorosDay[];
@@ -55,7 +71,7 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
     }
     const parsed = parse(text);
     if (text.trim() && count(parsed) === 0 && !/no data|0 records/i.test(text)) {
-      warnings.push(`${tool}: text returned but nothing parsed (format change?)`);
+      warnings.push(`${tool}: text returned but nothing parsed (format change?): ${unparsed_preview(result, text)}`);
     }
     return parsed;
   }
@@ -173,4 +189,21 @@ export async function sync_coros(db: LibsqlClient, origin: string, today: string
     }
     return { step: 'coros', ok: false, detail: describe_coros_error(err) };
   }
+}
+
+/**
+ * sync_coros outside the daily job (Sync now, Coach page open, session
+ * start), logged as a COROS_JOB run so the sync status line shows the newest
+ * COROS result, not only the midday one. A failed log write is reported in
+ * the server log and never changes the result. Never throws.
+ */
+export async function sync_coros_now(db: LibsqlClient, origin: string, today: string): Promise<SyncStep> {
+  const started_at = Math.floor(Date.now() / 1000);
+  const step = await sync_coros(db, origin, today);
+  try {
+    await record_sync_run(db, { job: COROS_JOB, started_at, finished_at: Math.floor(Date.now() / 1000), ok: step.ok, steps: [step] });
+  } catch (err) {
+    console.error('Could not record COROS sync:', err);
+  }
+  return step;
 }

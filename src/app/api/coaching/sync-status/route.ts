@@ -6,14 +6,15 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { get_client } from '@/lib/db';
-import { latest_sync_run, sync_health } from '@/lib/health/sync-runs';
+import { COROS_JOB, latest_sync_run, sync_health } from '@/lib/health/sync-runs';
 import { coros_connection_status, coros_origin } from '@/lib/coros/mcp-client';
 
 export async function GET(request: NextRequest) {
-  const run = await latest_sync_run(get_client(), 'daily');
+  const db = get_client();
+  const [run, coros_run] = await Promise.all([latest_sync_run(db, 'daily'), latest_sync_run(db, COROS_JOB)]);
   const coros = await coros_connection_status(coros_origin(request.nextUrl.origin));
   return NextResponse.json({
-    health: sync_health(run, Math.floor(Date.now() / 1000)),
+    health: sync_health(run, Math.floor(Date.now() / 1000), coros_run),
     run,
     coros_connected: coros.connected,
   });
