@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getToken } from 'next-auth/jwt';
 import { safe_callback_url } from '@/lib/safe_callback';
 import { is_cron_authorized, is_cron_path } from '@/lib/cron_auth';
+import { FRAME_PATH, is_frame_authorized } from '@/lib/frame_auth';
 
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
@@ -15,6 +16,15 @@ export async function proxy(request: NextRequest) {
   // daily trends job never reached its route. The route checks the secret again.
   if (is_cron_path(path) && is_cron_authorized(request.headers.get('authorization'))) {
     return NextResponse.next();
+  }
+
+  // The Mr Bear photo frame has no session, only its secret. Only this exact
+  // path is let through on it; without it the frame gets a bare 401, not the
+  // login page. The route checks the secret again.
+  if (path === FRAME_PATH) {
+    return is_frame_authorized(request.headers.get('authorization'))
+      ? NextResponse.next()
+      : new NextResponse(null, { status: 401 });
   }
 
   const token = await getToken({ req: request });
