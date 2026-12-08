@@ -1,13 +1,12 @@
 /**
  * API route: /api/stories
  * GET - List all stories (public)
- * DELETE - Delete a story by ID (requires auth)
+ * DELETE - Delete a story by ID (owner only)
  */
 
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
 import { get_all_stories, delete_story } from '@/lib/db';
-import { auth_options } from '@/lib/auth';
+import { deny_unless_owner } from '@/lib/owner_guard';
 
 export async function GET() {
   try {
@@ -23,14 +22,9 @@ export async function GET() {
 }
 
 export async function DELETE(request: NextRequest) {
-  // Require authentication for delete
-  const session = await getServerSession(auth_options);
-  if (!session) {
-    return NextResponse.json(
-      { error: 'Authentication required' },
-      { status: 401 }
-    );
-  }
+  // Reading stories is public; deleting one is the owner's alone
+  const denied = await deny_unless_owner(request);
+  if (denied) return denied;
 
   try {
     const { id } = await request.json();

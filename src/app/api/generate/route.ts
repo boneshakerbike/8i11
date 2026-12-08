@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { deny_unless_owner } from '@/lib/owner_guard';
 import { get_voice_pool, get_posts_on_date, get_post_url, save_story, save_story_audit } from '@/lib/db';
 import { build_story_audit } from '@/lib/story_audit';
 import { pick_story_image_url } from '@/lib/story_image';
@@ -52,6 +53,12 @@ function blurbFromStory(story_html: string): string {
 }
 
 export async function POST(request: NextRequest) {
+  // Owner only, checked here and not left to the proxy: this route creates and
+  // overwrites stories (save_story replaces the story for that date) and
+  // spends API credit.
+  const denied = await deny_unless_owner(request);
+  if (denied) return denied;
+
   const api_key = process.env.ANTHROPIC_API_KEY;
 
   if (!api_key) {
