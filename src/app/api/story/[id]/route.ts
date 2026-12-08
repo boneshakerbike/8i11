@@ -1,20 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { auth_options } from '@/lib/auth';
 import { update_story } from '@/lib/db';
+import { deny_unless_owner } from '@/lib/owner_guard';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
-  const session = await getServerSession(auth_options);
-  if (!session) {
-    return NextResponse.json(
-      { error: 'Authentication required' },
-      { status: 401 }
-    );
-  }
+  const denied = await deny_unless_owner(request);
+  if (denied) return denied;
 
   try {
     const { id } = await context.params;

@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import { clear_posts, append_posts, set_archive_info, get_post_count, update_post_html } from '@/lib/db';
+import { deny_unless_owner } from '@/lib/owner_guard';
 
 interface UploadPayload {
   filename?: string;
@@ -23,6 +24,11 @@ interface UploadPayload {
 }
 
 export async function POST(request: NextRequest) {
+  // Owner only: 'clear' deletes every post, and the batches replace post HTML.
+  // The proxy alone let any signed-in session, guests included, through.
+  const denied = await deny_unless_owner(request);
+  if (denied) return denied;
+
   try {
     const data: UploadPayload = await request.json();
     const batch_type = data.batch_type;

@@ -1,21 +1,15 @@
-import { NextResponse } from 'next/server';
-import { getServerSession } from 'next-auth';
-import { auth_options } from '@/lib/auth';
+import { NextRequest, NextResponse } from 'next/server';
 import { get_post_url, get_posts_on_date, get_story, save_story_audit } from '@/lib/db';
+import { deny_unless_owner } from '@/lib/owner_guard';
 import { build_story_audit } from '@/lib/story_audit';
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-export async function POST(_: Request, context: RouteContext) {
-  const session = await getServerSession(auth_options);
-  if (!session) {
-    return NextResponse.json(
-      { error: 'Authentication required' },
-      { status: 401 }
-    );
-  }
+export async function POST(request: NextRequest, context: RouteContext) {
+  const denied = await deny_unless_owner(request);
+  if (denied) return denied;
 
   try {
     const { id } = await context.params;
