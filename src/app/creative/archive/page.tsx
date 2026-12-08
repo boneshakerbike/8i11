@@ -58,8 +58,10 @@ function group_by_month(stories: Story[], sort_order: SortOrder) {
 }
 
 export default function ArchivePage() {
-  const { status } = useSession();
+  const { data: session, status } = useSession();
   const is_authenticated = status === 'authenticated';
+  // Delete is shown to the owner alone; the API refuses anyone else regardless
+  const is_owner = (session?.user as { is_owner?: boolean } | undefined)?.is_owner === true;
   const is_loading_auth = status === 'loading';
 
   const [stories, set_stories] = useState<Story[]>([]);
@@ -300,13 +302,15 @@ export default function ArchivePage() {
                           <button onClick={() => copy_story(story, 'substack')} className="action-btn substack">Sub</button>
                           <button onClick={() => copy_story(story, 'social')} className="action-btn social">Soc</button>
                           <button onClick={() => copy_story(story, 'markdown')} className="action-btn md">MD</button>
-                          <button
-                            onClick={() => delete_story(story.id)}
-                            disabled={deleting === story.id}
-                            className="action-btn delete"
-                          >
-                            {deleting === story.id ? '...' : '×'}
-                          </button>
+                          {is_owner && (
+                            <button
+                              onClick={() => delete_story(story.id)}
+                              disabled={deleting === story.id}
+                              className="action-btn delete"
+                            >
+                              {deleting === story.id ? '...' : '×'}
+                            </button>
+                          )}
                         </div>
                       )}
                     </div>
@@ -602,6 +606,7 @@ const admin_styles = `
 
   .admin-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 3px;
     padding: 0 10px 8px;
     opacity: 0;
