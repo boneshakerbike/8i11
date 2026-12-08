@@ -71,6 +71,18 @@ async function init_schema(): Promise<void> {
     )
   `);
 
+  // Claude's summary of each post for the Mr Bear frame (src/lib/post_summary.ts),
+  // written once. source_hash covers the post and prompt it was written from.
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS post_summaries (
+      post_id TEXT PRIMARY KEY,
+      source_hash TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      source TEXT NOT NULL,
+      created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+
   await db.execute(`
     CREATE TABLE IF NOT EXISTS archive_info (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -382,6 +394,49 @@ export async function get_posts_on_date(month: number, day: number): Promise<Pos
       years_ago: current_year - year,
       blurb: post.subtitle || extract_blurb(post.content_html)
     };
+  });
+}
+
+export interface StoredPostSummary {
+  post_id: string;
+  source_hash: string;
+  summary: string;
+  /** 'ai', or the fallback that was stored when Claude declined: 'body', 'subtitle' or 'title' */
+  source: string;
+}
+
+/** Stored frame summaries for these posts, by post_id. */
+export async function get_post_summaries(post_ids: string[]): Promise<Map<string, StoredPostSummary>> {
+  const out = new Map<string, StoredPostSummary>();
+  if (post_ids.length === 0) return out;
+  await ensure_schema();
+  const result = await get_client().execute({
+    sql: `SELECT post_id, source_hash, summary, source FROM post_summaries
+          WHERE post_id IN (${post_ids.map(() => '?').join(', ')})`,
+    args: post_ids,
+  });
+  for (const row of result.rows) {
+    out.set(row.post_id as string, {
+      post_id: row.post_id as string,
+      source_hash: row.source_hash as string,
+      summary: row.summary as string,
+      source: row.source as string,
+    });
+  }
+  return out;
+}
+
+export async function save_post_summary(row: StoredPostSummary): Promise<void> {
+  await ensure_schema();
+  await get_client().execute({
+    sql: `INSERT INTO post_summaries (post_id, source_hash, summary, source)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(post_id) DO UPDATE SET
+            source_hash = excluded.source_hash,
+            summary = excluded.summary,
+            source = excluded.source,
+            created_at = CURRENT_TIMESTAMP`,
+    args: [row.post_id, row.source_hash, row.summary, row.source],
   });
 }
 

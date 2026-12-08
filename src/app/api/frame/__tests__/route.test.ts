@@ -23,6 +23,26 @@ vi.mock('@/lib/health/scorecard-data', () => ({ load_scorecard: (...a: unknown[]
 const getToken = vi.fn();
 vi.mock('next-auth/jwt', () => ({ getToken: (...a: unknown[]) => getToken(...a) }));
 
+// Claude is never called here: summaries come from this stand-in
+const post_summaries = vi.fn();
+vi.mock('@/lib/post_summary', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/post_summary')>()),
+  post_summaries: (...a: unknown[]) => post_summaries(...a),
+}));
+
+// after() needs a live request scope; collect its work and run it by hand
+const after_work: Array<() => Promise<void>> = [];
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: (fn: () => Promise<void>) => { after_work.push(fn); },
+}));
+const run_after = async () => { for (const fn of after_work.splice(0)) await fn(); };
+
+const SUMMARIES: Record<string, string> = {
+  '5678.mud-mayhem': 'It rained so hard on the ridge that the trail turned to soup. My derailleur gave up halfway, so I walked the last mile.',
+  '1234.old-one': 'We hit snow on the pass and turned back before dark.',
+};
+
 import { GET, dynamic } from '@/app/api/frame/today/route';
 import { proxy } from '@/proxy';
 
@@ -36,6 +56,7 @@ const row = (key: ScoreRow['key'], status: ScoreRow['status'], value = '-'): Sco
 const IMAGE = 'https://substackcdn.com/image/fetch/w_1456,c_limit/https%3A%2F%2Fsubstack-post-media.s3.amazonaws.com%2Fmud.jpeg';
 
 beforeEach(() => {
+  vi.clearAllMocks();
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-12-02T19:00:00Z')); // noon in Missoula
   vi.stubEnv('FRAME_SECRET', 's3cret');
@@ -68,6 +89,11 @@ beforeEach(() => {
   get_story_by_date.mockResolvedValue({
     id: 'abc12345', date_key: '12-02', content: '<h2>Wet Wheels</h2><p>December 2nd keeps bringing rain.</p>\n<p>In 2019 the derailleur gave up.</p>',
   });
+  post_summaries.mockImplementation(async (posts: Array<{ post_id: string }>) => ({
+    summaries: new Map(posts.map(p => [p.post_id, SUMMARIES[p.post_id]])),
+    pending: Promise.resolve(),
+  }));
+  after_work.length = 0;
 });
 
 afterEach(() => {
@@ -98,6 +124,8 @@ describe('GET /api/frame/today', () => {
     }
     expect(get_posts_on_date).not.toHaveBeenCalled();
     expect(get_story_by_date).not.toHaveBeenCalled();
+    expect(post_summaries).not.toHaveBeenCalled();
+    expect(after_work).toHaveLength(0);
   });
 
   it('answers 401 when FRAME_SECRET is unset, whatever is sent', async () => {
@@ -114,8 +142,8 @@ describe('GET /api/frame/today', () => {
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(await res.text()).toBe([
       ...EXISTING,
-      `post\t2019\tMud, Mayhem and a Broken Derailleur\thttps://8i11.substack.com/p/mud-mayhem\t${IMAGE}\tA wet day on the ridge`,
-      'post\t2016\tOld one\thttps://8i11.substack.com/p/old-one\t\tSnow on the pass. We turned back.',
+      `post\t2019\tMud, Mayhem and a Broken Derailleur\thttps://8i11.substack.com/p/mud-mayhem\t${IMAGE}\t${SUMMARIES['5678.mud-mayhem']}`,
+      `post\t2016\tOld one\thttps://8i11.substack.com/p/old-one\t\t${SUMMARIES['1234.old-one']}`,
       'story\tDecember 2nd keeps bringing rain. In 2019 the derailleur gave up.',
     ].join('\n'));
     expect(get_posts_on_date).toHaveBeenCalledWith(12, 2);
@@ -123,6 +151,42 @@ describe('GET /api/frame/today', () => {
     expect(get_coros_activities).toHaveBeenCalledWith({}, '2026-12-01', '2026-12-01');
     expect(get_wellness_cache).toHaveBeenCalledWith('2026-12-02');
     expect(load_scorecard).toHaveBeenCalledWith('2026-12-02');
+  });
+
+  it('asks for summaries of the shown posts only, waiting a bounded time', async () => {
+    get_posts_on_date.mockResolvedValueOnce([
+      ...(await get_posts_on_date()),
+      { post_id: 'this-year', year: 2026, local_date: '2026-12-02', title: 'This year', subtitle: null, content_html: null },
+    ]);
+    await GET(request('Bearer s3cret'));
+    const [posts, options] = post_summaries.mock.calls[0];
+    expect(posts.map((p: { post_id: string }) => p.post_id)).toEqual(['5678.mud-mayhem', '1234.old-one']);
+    expect(options).toEqual({ wait_ms: 20_000 });
+  });
+
+  it('after answering, finishes today\'s summaries and writes tomorrow\'s', async () => {
+    let finished = false;
+    post_summaries.mockImplementationOnce(async (posts: Array<{ post_id: string }>) => ({
+      summaries: new Map(posts.map(p => [p.post_id, 'Fallback for now.'])),
+      pending: new Promise<void>(resolve => setTimeout(() => { finished = true; resolve(); }, 1)),
+    }));
+    await GET(request('Bearer s3cret'));
+    expect(post_summaries).toHaveBeenCalledTimes(1);
+    await run_after();
+    expect(finished).toBe(true);
+    expect(get_posts_on_date).toHaveBeenLastCalledWith(12, 3);
+    expect(post_summaries).toHaveBeenCalledTimes(2);
+    expect(post_summaries.mock.calls[1]).toHaveLength(1);
+  });
+
+  it('falls back to the post\'s own text when summaries can\'t be had', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    post_summaries.mockRejectedValue(new Error('db down'));
+    const body = await (await GET(request('Bearer s3cret'))).text();
+    const summary = (year: string) => body.split('\n').find(l => l.startsWith(`post\t${year}`))!.split('\t')[5];
+    expect(summary('2019')).toBe('It rained.');
+    expect(summary('2016')).toBe('Snow on the pass. We turned back.');
+    await run_after(); // tomorrow's failure is logged, never thrown
   });
 
   it('uses the Mountain Time date late in the evening, when UTC is already tomorrow', async () => {
