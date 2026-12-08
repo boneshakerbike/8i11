@@ -21,4 +21,7 @@ export const MODELS = {
   DRIVE_KNOWLEDGE:  'claude-sonnet-5',
   // Web search fact check; same always-thinking rules as COACHING_DAILY.
   FACT_CHECK:       'claude-opus-5-5',
+  // Mr Bear frame post summaries (src/lib/post_summary.ts): low effort, written
+  // once per post and stored. Changing it rewrites every stored summary.
+  POST_SUMMARY:     'claude-opus-5-5',
 }

@@ -19,7 +19,7 @@ const FEET_PER_METER = 3.28084;
 const METERS_PER_MILE = 1609.344;
 
 /** A field may not contain a TAB or a line break: it would break the format. */
-const field = (text: string) => text.replace(/[\t\r\n]+/g, ' ').trim();
+export const field = (text: string) => text.replace(/[\t\r\n]+/g, ' ').trim();
 
 const finite = (v: unknown): number | null => {
   const n = typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : NaN;
@@ -33,7 +33,7 @@ interface DatedPost {
 }
 
 /** Posts from today's month and day in past years, newest year first, at most 10. */
-function on_this_day_posts<T extends DatedPost>(posts: T[], today: string): T[] {
+export function on_this_day_posts<T extends DatedPost>(posts: T[], today: string): T[] {
   const this_year = Number(today.slice(0, 4));
   return posts
     .filter(p => p.year < this_year && field(p.title))
@@ -45,7 +45,6 @@ export function on_this_day_lines(posts: DatedPost[], today: string): string[] {
   return on_this_day_posts(posts, today).map(p => `onthisday\t${p.year}\t${field(p.title)}`);
 }
 
-export const MAX_SUMMARY_CHARS = 300;
 export const MAX_STORY_CHARS = 600;
 
 const ENTITIES: Record<string, string> = {
@@ -55,7 +54,7 @@ const ENTITIES: Record<string, string> = {
 };
 
 /** One pass, so "&amp;lt;" becomes "&lt;", not "<". Unknown entities are kept as written. */
-function decode_entities(text: string): string {
+export function decode_entities(text: string): string {
   return text.replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, (whole, name: string) => {
     if (name[0] === '#') {
       const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
@@ -67,7 +66,7 @@ function decode_entities(text: string): string {
 
 const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
 
-const BLOCK_TAG = /<\/?(?:p|br|hr|div|section|article|blockquote|pre|ul|ol|li|h[1-6]|figure|figcaption|img|table|tr|td|th)\b[^>]*>/gi;
+export const BLOCK_TAG = /<\/?(?:p|br|hr|div|section|article|blockquote|pre|ul|ol|li|h[1-6]|figure|figcaption|img|table|tr|td|th)\b[^>]*>/gi;
 
 /**
  * HTML to one line of plain text, entities decoded. Block tags become spaces;
@@ -91,20 +90,6 @@ function sentences(text: string, max: number, limit = Infinity): string {
 }
 
 /**
- * The post's subtitle, or else the first 1 or 2 sentences of its first
- * paragraph with text, at most 300 characters. Empty when neither is stored.
- */
-export function post_summary(subtitle: string | null | undefined, content_html: string | null | undefined): string {
-  const sub = squash(decode_entities(subtitle ?? ''));
-  if (sub) return clip(sub, MAX_SUMMARY_CHARS);
-  for (const m of (content_html ?? '').matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
-    const text = plain_text(m[1]);
-    if (text) return sentences(text, MAX_SUMMARY_CHARS, 2);
-  }
-  return '';
-}
-
-/**
  * The first renderable image in the stored post body, as a full https URL.
  * The cover image itself is not stored, so this is the body's first image
  * (the same images the story feature picks from). Empty when there is none.
@@ -118,9 +103,12 @@ export function post_image_url(content_html: string | null | undefined): string 
   return '';
 }
 
-/** One post line per on-this-day post, in the same order as the onthisday lines. */
+/**
+ * One post line per on-this-day post, in the same order as the onthisday lines.
+ * The summary is written elsewhere (src/lib/post_summary.ts), once per post.
+ */
 export function post_lines(
-  posts: Array<DatedPost & { url: string; subtitle: string | null; content_html: string | null }>,
+  posts: Array<DatedPost & { url: string; content_html: string | null; summary: string }>,
   today: string,
 ): string[] {
   return on_this_day_posts(posts, today).map(p => [
@@ -129,7 +117,7 @@ export function post_lines(
     field(p.title),
     field(p.url),
     field(post_image_url(p.content_html)),
-    field(post_summary(p.subtitle, p.content_html)),
+    field(p.summary),
   ].join('\t'));
 }
 
