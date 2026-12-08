@@ -9,6 +9,8 @@ import { safe_callback_url } from '@/lib/safe_callback';
 import { is_cron_authorized, is_cron_path } from '@/lib/cron_auth';
 import { FRAME_PATH, is_frame_authorized } from '@/lib/frame_auth';
 
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
+
 export async function proxy(request: NextRequest) {
   const path = request.nextUrl.pathname;
 
@@ -39,6 +41,13 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!token) {
+    // A signed-out API write gets a plain 401. A redirect to the login page
+    // means nothing to fetch() and hides that the write was refused. Reads keep
+    // the redirect, since some API URLs are opened as links (the COROS and
+    // Google sign-in starts) and should land on the login form.
+    if (path.startsWith('/api/') && WRITE_METHODS.has(request.method)) {
+      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
     const login_url = new URL('/login', request.url);
     login_url.searchParams.set('callbackUrl', request.url);
     return NextResponse.redirect(login_url);

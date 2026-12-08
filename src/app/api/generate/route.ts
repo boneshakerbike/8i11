@@ -5,6 +5,8 @@
 
 import { NextRequest, NextResponse } from 'next/server';
 import Anthropic from '@anthropic-ai/sdk';
+import { getServerSession } from 'next-auth';
+import { auth_options } from '@/lib/auth';
 import { get_voice_pool, get_posts_on_date, get_post_url, save_story, save_story_audit } from '@/lib/db';
 import { build_story_audit } from '@/lib/story_audit';
 import { pick_story_image_url } from '@/lib/story_image';
@@ -52,6 +54,13 @@ function blurbFromStory(story_html: string): string {
 }
 
 export async function POST(request: NextRequest) {
+  // Checked here as well as in the proxy: this route saves stories and spends
+  // API credit, so it must not depend on the proxy matcher alone.
+  const session = await getServerSession(auth_options);
+  if (!session) {
+    return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+  }
+
   const api_key = process.env.ANTHROPIC_API_KEY;
 
   if (!api_key) {
