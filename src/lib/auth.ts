@@ -6,7 +6,7 @@
 import { NextAuthOptions } from 'next-auth';
 import GitHubProvider from 'next-auth/providers/github';
 import CredentialsProvider from 'next-auth/providers/credentials';
-import { allowed_github_users } from '@/lib/owner';
+import { allowed_github_users, is_owner_token } from '@/lib/owner';
 
 /** Timeout for OAuth calls to GitHub. See the GitHubProvider comment below. */
 const OAUTH_HTTP_TIMEOUT_MS = 10_000;
@@ -159,6 +159,11 @@ export const auth_options: NextAuthOptions = {
       if (token.sub) {
         session.user = session.user ?? {};
         (session.user as { id?: string }).id = token.sub;
+      }
+      // Lets a page show owner-only buttons (like Delete on the archive) to the
+      // owner alone. Display only: the API routes check the token themselves.
+      if (session.user) {
+        (session.user as { is_owner?: boolean }).is_owner = is_owner_token(token);
       }
       return session;
     },
