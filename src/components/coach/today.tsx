@@ -85,6 +85,8 @@ export default function CoachToday() {
 
   // Day boundary is Mountain Time regardless of where the client runs
   const dateStr = mt_date_str();
+  // Shown as "Tue, Dec 15". Noon UTC formatted as UTC keeps dateStr's calendar day.
+  const dateLabel = new Date(`${dateStr}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
   const epochDay = mt_epoch_day();
 
   // Pull COROS on open (Bill weighs in and syncs the watch each morning), then
@@ -499,19 +501,21 @@ export default function CoachToday() {
     <main className="min-h-screen bg-black text-white">
       <NavTabs />
       <div className="max-w-2xl mx-auto px-4 py-6">
-        <div className="flex items-center justify-between mb-4">
-          <h1 className="text-xl font-bold">Today</h1>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-gray-500">{dateStr}</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-4">
+          <div>
+            <h1 className="text-xl font-bold">Today</h1>
+            <p className="text-xs text-gray-500 whitespace-nowrap">{dateLabel}</p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
             <Link
               href="/coach/memory"
-              className="text-sm text-gray-400 hover:text-white border border-zinc-700 px-3 py-1 rounded transition-colors"
+              className="whitespace-nowrap text-sm text-gray-400 hover:text-white border border-zinc-700 px-3 py-1 rounded transition-colors"
             >
               Memory
             </Link>
             <button
               onClick={() => setShowHistory(s => !s)}
-              className="text-sm text-gray-400 hover:text-white border border-zinc-700 px-3 py-1 rounded transition-colors"
+              className="whitespace-nowrap text-sm text-gray-400 hover:text-white border border-zinc-700 px-3 py-1 rounded transition-colors"
             >
               {showHistory ? 'Hide' : 'History'}
             </button>
