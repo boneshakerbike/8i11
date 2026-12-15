@@ -88,9 +88,9 @@ export default function InstructionStripperPage() {
         <div className="space-y-4">
           {/* Input */}
           <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
-            <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex justify-between items-center">
+            <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex flex-wrap justify-between items-center gap-x-3 gap-y-2">
               <h3 className="font-medium text-gray-300">Paste AI Output</h3>
-              <span className="text-xs text-gray-400">{input.length.toLocaleString()} chars</span>
+              <span className="text-xs text-gray-400 whitespace-nowrap">{input.length.toLocaleString()} chars</span>
             </div>
             <textarea
               value={input}
@@ -128,11 +128,11 @@ export default function InstructionStripperPage() {
           {/* Output */}
           {output && (
             <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
-              <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex justify-between items-center">
+              <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex flex-wrap justify-between items-center gap-x-3 gap-y-2">
                 <h3 className="font-medium text-gray-300">Clean Content</h3>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 shrink-0">
                   {usage && (
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-400 whitespace-nowrap">
                       {usage.input_tokens + usage.output_tokens} tokens
                     </span>
                   )}

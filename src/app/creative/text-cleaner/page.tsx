@@ -848,23 +848,23 @@ export default function TextCleanerPage() {
           {cleaned && (
             <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
               <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3">
                   <h3 className="font-medium text-gray-300">
                     {output_mode === 'clarify' ? 'Clarified' : output_mode === 'knowledge' ? 'Knowledge Doc' : output_mode === 'first_person' ? 'First Person' : output_mode === 'crunch' ? 'Crunched' : output_mode === 'fact_check' ? 'Fact Checked' : 'Cleaned'}
                   </h3>
                   {output_mode === 'crunch' && crunch_source_words ? (
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-400 whitespace-nowrap">
                       {count_words(cleaned)} of {crunch_source_words} words ({Math.round(count_words(cleaned) / crunch_source_words * 100)}%)
                     </span>
                   ) : null}
                   {output_mode === 'fact_check' && fact_findings ? (
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-400 text-pretty">
                       {fact_findings.filter(f => f.status === 'fixed').length} fixed, {fact_findings.length} checked
                       {fact_searches !== null ? `, ${fact_searches} ${fact_searches === 1 ? 'search' : 'searches'}` : ''}
                     </span>
                   ) : null}
                   {clean_usage && (
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-400 whitespace-nowrap">
                       {clean_usage.input_tokens + clean_usage.output_tokens} tokens
                     </span>
                   )}
@@ -974,10 +974,10 @@ export default function TextCleanerPage() {
           {story && (
             <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
               <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2">
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-x-3">
                   <h3 className="font-medium text-gray-300">Story Version</h3>
                   {story_usage && (
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-400 whitespace-nowrap">
                       {story_usage.input_tokens + story_usage.output_tokens} tokens
                     </span>
                   )}
@@ -1033,11 +1033,11 @@ export default function TextCleanerPage() {
 
           {substack && (
             <div className="bg-white/5 rounded-xl border border-white/10 overflow-hidden">
-              <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex justify-between items-center">
+              <div className="bg-white/5 px-4 py-2 border-b border-white/10 flex flex-wrap justify-between items-center gap-x-3 gap-y-2">
                 <h3 className="font-medium text-gray-300">Substack Post</h3>
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 shrink-0">
                   {substack_usage && (
-                    <span className="text-xs text-gray-400">
+                    <span className="text-xs text-gray-400 whitespace-nowrap">
                       {substack_usage.input_tokens + substack_usage.output_tokens} tokens
                     </span>
                   )}
