@@ -91,12 +91,12 @@ export default function RideWithGpsPage() {
       <NavTabs />
       <div className="max-w-4xl mx-auto px-4 py-8">
 
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-6">
           <h1 className="text-2xl font-bold text-cyan-400">Ride with GPS</h1>
           <button
             onClick={handle_refresh}
             disabled={refreshing}
-            className="px-3 py-1.5 text-sm bg-white/5 border border-white/10 rounded hover:bg-white/10 disabled:opacity-50 transition"
+            className="whitespace-nowrap px-3 py-1.5 text-sm bg-white/5 border border-white/10 rounded hover:bg-white/10 disabled:opacity-50 transition"
           >
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>

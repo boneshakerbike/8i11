@@ -89,10 +89,10 @@ export default function WeeklyScorecard({ refresh = 0 }: { refresh?: number }) {
           <ul className="divide-y divide-zinc-800 border-t border-zinc-800">
             {card.rows.map(r => (
               <li key={r.key} className="px-4 py-2">
-                <div className="flex justify-between items-center gap-3">
+                <div className="flex flex-wrap justify-between items-center gap-x-3 gap-y-1">
                   <span className="text-sm text-gray-200">{r.label}</span>
-                  <span className="flex items-center gap-2">
-                    <span className="text-sm text-white text-right">{r.value}</span>
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="text-sm text-white text-right whitespace-nowrap">{r.value}</span>
                     <span className={`text-xs px-2 py-0.5 rounded border whitespace-nowrap ${STATUS[r.status].className}`}>{STATUS[r.status].label}</span>
                   </span>
                 </div>

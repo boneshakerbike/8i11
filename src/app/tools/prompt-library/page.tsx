@@ -488,8 +488,8 @@ export default function PromptLibraryPage() {
                 onClick={() => open_prompt(p.id)}
                 className="w-full text-left p-4 bg-white/5 border border-white/10 rounded-lg hover:border-cyan-400/30 hover:bg-white/[0.07] transition-all group cursor-pointer min-h-[44px] sm:min-h-0"
               >
-                <div className="flex items-center justify-between">
-                  <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-auto">
                     <div className="flex items-center gap-3 mb-1">
                       <span className="font-medium text-gray-200 truncate">{p.name}</span>
                       {p.version_count >= 10 && (
@@ -565,10 +565,10 @@ export default function PromptLibraryPage() {
             ) : (
               <button
                 onClick={() => { set_renaming(true); set_rename_value(active_prompt.name); }}
-                className="text-lg font-medium text-gray-200 hover:text-cyan-400 transition-all truncate flex items-center gap-2"
+                className="max-w-full text-lg font-medium text-gray-200 hover:text-cyan-400 transition-all truncate flex items-center gap-2"
                 title="Click to rename"
               >
-                {active_prompt.name}
+                <span className="truncate">{active_prompt.name}</span>
                 <svg className="w-3.5 h-3.5 text-gray-500 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.572L16.732 3.732z" />
                 </svg>
@@ -581,21 +581,21 @@ export default function PromptLibraryPage() {
         {/* Editor */}
         {viewing_version ? (
           <div className="mb-4">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2">
               <span className="text-sm text-amber-400">
                 Viewing v{viewing_version.version_number}
                 {viewing_version.note && ` - "${viewing_version.note}"`}
               </span>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <button
                   onClick={() => handle_restore(viewing_version)}
-                  className="px-3 py-1 text-xs bg-cyan-500 hover:bg-cyan-600 rounded transition-all"
+                  className="whitespace-nowrap px-3 py-1 text-xs bg-cyan-500 hover:bg-cyan-600 rounded transition-all"
                 >
                   Restore this version
                 </button>
                 <button
                   onClick={() => set_viewing_version(null)}
-                  className="px-3 py-1 text-xs bg-white/10 hover:bg-white/20 rounded transition-all"
+                  className="whitespace-nowrap px-3 py-1 text-xs bg-white/10 hover:bg-white/20 rounded transition-all"
                 >
                   Back to current
                 </button>
@@ -615,9 +615,9 @@ export default function PromptLibraryPage() {
               placeholder="Write your prompt here..."
               className="w-full h-[400px] bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-gray-200 font-mono text-sm resize-y focus:outline-none focus:border-cyan-400/30"
             />
-            <div className="flex items-center justify-between mt-1">
-              <span className="text-xs text-gray-400">{editor_content.length.toLocaleString()} characters</span>
-              {has_unsaved && <span className="text-xs text-amber-400">Unsaved changes</span>}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 mt-1">
+              <span className="text-xs text-gray-400 whitespace-nowrap">{editor_content.length.toLocaleString()} characters</span>
+              {has_unsaved && <span className="text-xs text-amber-400 whitespace-nowrap">Unsaved changes</span>}
             </div>
           </div>
         )}
@@ -768,11 +768,11 @@ export default function PromptLibraryPage() {
 
         {/* Trim nudge */}
         {active_prompt.version_count >= 10 && !trim_dismissed && !viewing_version && (
-          <div className="mb-6 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between">
+          <div className="mb-6 p-3 bg-amber-500/10 border border-amber-500/30 rounded-lg flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="text-sm text-amber-400">
               You have {active_prompt.version_count} versions. Consider trimming to keep things tidy.
             </span>
-            <div className="flex gap-2 flex-shrink-0 ml-4">
+            <div className="flex gap-2 flex-shrink-0">
               <button
                 onClick={handle_trim}
                 className="px-3 py-1 text-xs bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 rounded transition-all"
@@ -797,9 +797,9 @@ export default function PromptLibraryPage() {
               {versions.filter(v => v.content.trim() !== '').map(v => (
                 <div
                   key={v.id}
-                  className="flex items-center justify-between p-3 bg-white/5 border border-white/10 rounded-lg"
+                  className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 p-3 bg-white/5 border border-white/10 rounded-lg"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-auto">
                     <div className="flex items-center gap-2">
                       <span className="text-sm font-medium text-gray-300">v{v.version_number}</span>
                       {v.version_number === active_prompt.version_count && (
@@ -807,10 +807,10 @@ export default function PromptLibraryPage() {
                       )}
                       {v.note && <span className="text-xs text-gray-400 truncate">{v.note}</span>}
                     </div>
-                    <span className="text-xs text-gray-400">{format_date(v.created_at)}</span>
+                    <span className="text-xs text-gray-400 whitespace-nowrap">{format_date(v.created_at)}</span>
                   </div>
                   {v.version_number !== active_prompt.version_count && (
-                    <div className="flex gap-2 flex-shrink-0 ml-3">
+                    <div className="flex gap-2 flex-shrink-0">
                       <button
                         onClick={() => set_viewing_version(v)}
                         className="px-2 py-1 text-xs bg-white/5 text-gray-300 hover:text-gray-200 rounded transition-all"
@@ -834,11 +834,11 @@ export default function PromptLibraryPage() {
         {/* Review result */}
         {review_result && (
           <div className="mb-6 p-4 bg-purple-500/5 border border-purple-500/20 rounded-lg">
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 mb-3">
               <h3 className="text-sm font-medium text-purple-300">Review Results</h3>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <span className="text-xs text-gray-400">
-                  Cost: {cost_display(review_result.usage)} ({review_result.usage.input_tokens.toLocaleString()} in / {review_result.usage.output_tokens.toLocaleString()} out)
+                  <span className="whitespace-nowrap">Cost: {cost_display(review_result.usage)}</span> <span className="whitespace-nowrap">({review_result.usage.input_tokens.toLocaleString()} in / {review_result.usage.output_tokens.toLocaleString()} out)</span>
                 </span>
                 <button
                   onClick={() => set_review_result(null)}
@@ -853,13 +853,13 @@ export default function PromptLibraryPage() {
             </div>
             {review_result.improved_prompt && (
               <div className="mt-4 pt-4 border-t border-purple-500/20">
-                <div className="flex items-center justify-between mb-2">
+                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mb-2">
                   <span className="text-sm text-purple-300">Improved Version</span>
                   <button
                     onClick={() => {
                       set_editor_content(review_result.improved_prompt);
                     }}
-                    className="px-3 py-1 text-xs bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 rounded transition-all"
+                    className="whitespace-nowrap px-3 py-1 text-xs bg-purple-500/20 text-purple-300 hover:bg-purple-500/30 rounded transition-all"
                   >
                     Apply to Editor
                   </button>

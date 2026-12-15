@@ -737,7 +737,7 @@ export default function CoachToday() {
                     onKeyDown={e => e.key === 'Enter' && !e.shiftKey && sendMessage()}
                     placeholder={turnCount >= 3 ? 'Last chance to clarify...' : 'Ask a follow-up...'}
                     disabled={loading}
-                    className="flex-1 bg-zinc-900 border border-zinc-700 rounded px-3 py-2 text-white text-sm"
+                    className="min-w-0 flex-1 bg-zinc-900 border border-zinc-700 rounded px-3 py-2 text-white text-sm"
                   />
                   <button
                     onClick={sendMessage}

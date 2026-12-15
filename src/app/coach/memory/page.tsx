@@ -101,9 +101,9 @@ export default function CoachMemoryPage() {
     <main className="min-h-screen bg-black text-white">
       <NavTabs />
       <div className="max-w-2xl mx-auto px-4 py-6 space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <h1 className="text-xl font-bold">Coach memory</h1>
-          <Link href="/health" className="text-sm text-gray-400 hover:text-white border border-zinc-700 px-3 py-1 rounded">Back to Today</Link>
+          <Link href="/health" className="whitespace-nowrap text-sm text-gray-400 hover:text-white border border-zinc-700 px-3 py-1 rounded">Back to Today</Link>
         </div>
         <p className="text-sm text-gray-400">
           The coach reads these before every session, plus your last 7 sessions. Where your framework differs from what you ask for, the framework wins.
@@ -114,9 +114,9 @@ export default function CoachMemoryPage() {
           <h2 className="text-sm font-semibold text-white">Framework, from your Google Drive</h2>
           {data?.documents.map(d => (
             <div key={d.kind} className="text-sm space-y-1">
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-wrap justify-between gap-x-2">
                 <span className="text-gray-200">{d.label}</span>
-                <span className={d.loaded ? 'text-emerald-300' : 'text-amber-300'}>{d.loaded ? 'Loaded' : 'Not loaded yet'}</span>
+                <span className={`whitespace-nowrap ${d.loaded ? 'text-emerald-300' : 'text-amber-300'}`}>{d.loaded ? 'Loaded' : 'Not loaded yet'}</span>
               </div>
               <div className="text-xs text-gray-500 break-all">
                 {d.name}
@@ -143,9 +143,9 @@ export default function CoachMemoryPage() {
         <ProfileProposals onDecided={load} />
 
         <section className="bg-zinc-900 border border-zinc-800 rounded-lg p-4 space-y-3">
-          <div className="flex justify-between items-baseline gap-2">
+          <div className="flex flex-wrap justify-between items-baseline gap-x-2">
             <h2 className="text-sm font-semibold text-white">Your profile</h2>
-            {p && <span className="text-xs text-gray-500">{p.is_default ? 'Not saved yet' : `Saved ${when(p.updated_at)} · ${p.versions} version${p.versions === 1 ? '' : 's'}`}</span>}
+            {p && <span className="text-xs text-gray-500">{p.is_default ? 'Not saved yet' : <><span className="whitespace-nowrap">Saved {when(p.updated_at)}</span> · <span className="whitespace-nowrap">{p.versions} version{p.versions === 1 ? '' : 's'}</span></>}</span>}
           </div>
           <p className="text-xs text-gray-500">
             Facts about you the coach should always know: routine, injuries, equipment, safety rules. {p?.is_default && 'Nothing saved yet: write the facts and save.'}

@@ -255,7 +255,7 @@ export default function NavTabs({ theme = 'dark' }: NavTabsProps) {
 
           {/* Account cluster */}
           <div className={`mt-2 mx-2 border-t ${is_light ? 'border-[#e5e0d8]' : 'border-white/10'}`} />
-          <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex items-center justify-between gap-3 px-4 py-3">
             <div className={`text-xs ${is_light ? 'text-gray-500' : 'text-gray-400'}`}>
               {is_local && (
                 <a href="http://localhost:8080" className={`mr-3 ${is_light ? 'hover:text-[#c4704b]' : 'hover:text-cyan-400'}`}>Dev Hub</a>
@@ -267,7 +267,7 @@ export default function NavTabs({ theme = 'dark' }: NavTabsProps) {
             {session && (
               <button
                 onClick={() => signOut()}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${is_light ? 'border-red-400/40 text-red-500' : 'border-red-400/40 text-red-400'}`}
+                className={`whitespace-nowrap px-3 py-1.5 rounded-lg text-xs font-semibold border ${is_light ? 'border-red-400/40 text-red-500' : 'border-red-400/40 text-red-400'}`}
               >
                 Sign out
               </button>

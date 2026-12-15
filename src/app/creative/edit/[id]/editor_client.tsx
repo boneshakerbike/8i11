@@ -190,11 +190,11 @@ export default function StoryEditor({
 
           <div className="grid gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)_320px]">
             <section className="min-w-0 rounded-3xl border border-white/10 bg-white/[0.03] p-5">
-              <div className="mb-4 flex items-center justify-between gap-3">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <h2 className="text-sm font-semibold uppercase tracking-[0.18em] text-cyan-300/70">
                   HTML Source
                 </h2>
-                <span className="text-xs text-slate-500">Story ID: {story.id}</span>
+                <span className="text-xs text-slate-500 whitespace-nowrap">Story ID: {story.id}</span>
               </div>
               <label className="mb-3 block text-sm text-slate-300" htmlFor="story-blurb">
                 Blurb

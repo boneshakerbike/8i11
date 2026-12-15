@@ -353,7 +353,7 @@ function OuraContent() {
                 <Metric label="Deep Sleep" value={sleep_period ? format_hours(sleep_period.deep_sleep_duration as number) : null} />
                 <Metric label="SpO2" value={scores?.spo2_average != null ? `${scores.spo2_average}%` : null} />
                 <Metric label="Lowest HR" value={scores?.resting_hr != null ? `${scores.resting_hr} bpm` : null} />
-                <div className="flex justify-between py-1 border-b border-white/5">
+                <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-white/5">
                   <span className="text-gray-400">Stress</span>
                   <span className={summary_style.color}>{summary_style.label}</span>
                 </div>
@@ -412,7 +412,7 @@ function OuraContent() {
 
 function Metric({ label, value }: { label: string; value: string | number | null | undefined }) {
   return (
-    <div className="flex justify-between py-1 border-b border-white/5">
+    <div className="flex flex-wrap justify-between gap-x-2 py-1 border-b border-white/5">
       <span className="text-gray-400">{label}</span>
       <span className="text-gray-200">{value ?? '\u2014'}</span>
     </div>

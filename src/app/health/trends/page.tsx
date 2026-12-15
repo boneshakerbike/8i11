@@ -70,11 +70,11 @@ export default function TrendsPage() {
 
         {series?.map(s => (
           <Link key={s.slug} href={`/coach/metric/${s.slug}`} className="block bg-zinc-900 border border-zinc-800 hover:border-zinc-600 rounded-lg p-4 transition-colors">
-            <div className="flex justify-between items-baseline gap-2 mb-2">
+            <div className="flex flex-wrap justify-between items-baseline gap-x-2 mb-2">
               <span className="text-sm font-semibold text-white">{s.label}</span>
               {s.start != null && s.end != null && (
                 <span className="text-xs text-gray-400">
-                  {show(s.start, s.unit)} to {show(s.end, s.unit)} · avg {show(s.average!, s.unit)}
+                  <span className="whitespace-nowrap">{show(s.start, s.unit)} to {show(s.end, s.unit)}</span> · <span className="whitespace-nowrap">avg {show(s.average!, s.unit)}</span>
                 </span>
               )}
             </div>
