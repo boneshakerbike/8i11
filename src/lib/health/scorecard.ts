@@ -69,6 +69,8 @@ export interface ScorecardInput {
   weights: Array<{ date: string; lbs: number | null }>;
   /** Nightly HRV and resting HR, covering at least the last 97 days. */
   vitals: Array<{ date: string; hrv: number | null; resting_hr: number | null }>;
+  /** Days Bill logged heavy strength himself (src/lib/coaching/strength-log.ts). */
+  logged_heavy?: string[];
 }
 
 export interface Scorecard {
@@ -194,7 +196,12 @@ export function weekly_scorecard(input: ScorecardInput): Scorecard {
 
   const strength = acts.filter(a => a.sport_type === STRENGTH_SPORT_TYPE);
   const heavy = strength.filter(a => strength_kind(a) === 'heavy');
-  const unread = strength.filter(a => strength_kind(a) == null).length;
+  // A logged day counts once, and only when COROS has no heavy session that day
+  const coros_heavy_days = new Set(heavy.map(a => a.date));
+  const logged = new Set((input.logged_heavy ?? []).filter(d => in_week(d) && !coros_heavy_days.has(d)));
+  const heavy_count = heavy.length + logged.size;
+  // Bill already said what an unread session on a logged day was
+  const unread = strength.filter(a => strength_kind(a) == null && !logged.has(a.date)).length;
   const mobility_days = new Set(strength.filter(a => strength_kind(a) !== 'heavy').map(a => a.date));
   const work_days = days.filter(d => weekday(d) >= 1 && weekday(d) <= 5);
 
@@ -224,11 +231,15 @@ export function weekly_scorecard(input: ScorecardInput): Scorecard {
     reason: no_mobility.length > 0 ? `none ${day_names(no_mobility)}` : undefined,
   });
 
-  const heavy_status = started(count_status(heavy.length, TARGETS.heavy_per_week, days_done), heavy.length);
+  const heavy_status = started(count_status(heavy_count, TARGETS.heavy_per_week, days_done), heavy_count);
+  const heavy_notes = [
+    logged.size > 0 ? `${logged.size} logged by you` : '',
+    unread > 0 ? `${plural(unread, 'strength session')} not classified yet` : '',
+  ].filter(Boolean);
   rows.push({
-    key: 'heavy', label: 'Heavy strength', value: `${heavy.length} of ${TARGETS.heavy_per_week}`, target: `${TARGETS.heavy_per_week} a week`,
+    key: 'heavy', label: 'Heavy strength', value: `${heavy_count} of ${TARGETS.heavy_per_week}`, target: `${TARGETS.heavy_per_week} a week`,
     status: heavy_status,
-    note: unread > 0 ? `${plural(unread, 'strength session')} not classified yet` : undefined,
+    note: heavy_notes.length > 0 ? heavy_notes.join('; ') : undefined,
     reason: heavy_status === 'behind' ? `pace is ${pace(TARGETS.heavy_per_week, days_done)} by now`
       : heavy_status === 'missed' ? `too few days left for ${TARGETS.heavy_per_week}` : undefined,
   });

@@ -11,6 +11,7 @@ import Link from 'next/link';
 import NavTabs from '@/components/nav_tabs';
 import SyncStatus from '@/components/sync_status';
 import WeeklyScorecard from '@/components/weekly_scorecard';
+import StrengthLog from '@/components/coach/strength_log';
 import ProfileProposals from '@/components/profile_proposals';
 import { MetricCard, Sparkline, TrendArrow, type TrendInfo } from '@/components/coach/metric_cards';
 import { BACK_LEVELS, BOWEL_LEVELS, LevelSelector } from '@/components/coach/level_selector';
@@ -368,6 +369,8 @@ export default function CoachToday() {
       }
 
       const data = await chatRes.json();
+      // The coach logged a strength day: reload the week
+      if (data.logged?.length) setCorosVersion(v => v + 1);
       setTotalTokens((data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0));
       setTurnCount(1);
 
@@ -411,6 +414,8 @@ export default function CoachToday() {
       }
 
       const data = await res.json();
+      // The coach logged a strength day: reload the week
+      if (data.logged?.length) setCorosVersion(v => v + 1);
       setTotalTokens(prev => prev + (data.usage?.input_tokens || 0) + (data.usage?.output_tokens || 0));
       setTurnCount(data.turn || turnCount + 1);
       setMessages([...newMessages, { role: 'assistant', content: data.response }]);
@@ -524,6 +529,7 @@ export default function CoachToday() {
 
         <SyncStatus />
         <WeeklyScorecard refresh={corosVersion} />
+        <StrengthLog refresh={corosVersion} onChange={() => setCorosVersion(v => v + 1)} />
 
         <SessionHistory open={showHistory} />
 
