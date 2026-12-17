@@ -89,6 +89,27 @@ describe('weekly_scorecard: training', () => {
     expect(row(card(day(0)).rows, 'heavy').status).toBe('to_do');
   });
 
+  it('counts a day Bill logged as heavy strength, and says so', () => {
+    const r = row(card(thursday, { logged_heavy: [day(0), day(1)] }).rows, 'heavy');
+    expect(r).toMatchObject({ value: '2 of 3', status: 'on_track', note: '2 logged by you' });
+  });
+
+  it('does not count a logged day twice when COROS already has heavy strength that day', () => {
+    const r = row(card(thursday, { activities: [heavy(day(2))], logged_heavy: [day(2), day(2)] }).rows, 'heavy');
+    expect(r).toMatchObject({ value: '1 of 3' });
+    expect(r.note).toBeUndefined();
+  });
+
+  it('ignores logged days outside this week', () => {
+    const r = row(card(thursday, { logged_heavy: [shift_date(MON, 1), day(4)] }).rows, 'heavy');
+    expect(r.value).toBe('0 of 3');
+  });
+
+  it('drops the not-classified note for a session on a day Bill logged', () => {
+    const r = row(card(thursday, { activities, logged_heavy: [day(1)] }).rows, 'heavy');
+    expect(r).toMatchObject({ value: '2 of 3', note: '1 logged by you' });
+  });
+
   it('counts an interval session from COROS intensity, behind from Friday without one', () => {
     expect(row(card(thursday).rows, 'intervals')).toMatchObject({ value: '0 of 1', status: 'to_do' });
     expect(row(card(day(4)).rows, 'intervals').status).toBe('behind');
