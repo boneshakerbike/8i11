@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createClient, type Client } from '@libsql/client';
 import type { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
-import { PREVIEW_CHARS, pull_coros_week, unparsed_preview } from '@/lib/coros/sync';
+import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
+import { ErrorCode, McpError } from '@modelcontextprotocol/sdk/types.js';
+import { PREVIEW_CHARS, new_tool_names, pull_coros_week, unparsed_preview } from '@/lib/coros/sync';
+import { COROS_READ_TOOLS } from '@/lib/coros/mcp-client';
 import { get_coros_activities, get_coros_days, save_coros_activities, save_coros_days } from '@/lib/coros/data';
 import * as F from './fixtures';
 
@@ -14,6 +17,32 @@ function fake_mcp(replies: Record<string, Reply>, calls: Array<{ name: string; a
       calls.push({ name, args });
       const r = replies[name] ?? { text: '' };
       return { content: [{ type: 'text', text: r.raw ? r.text : JSON.stringify(r.text) }], isError: r.isError ?? false };
+    },
+  } as unknown as McpClient;
+}
+
+// The error COROS's server sent for a tool it does not have (seen in production)
+const unknown_tool = () => new McpError(ErrorCode.InvalidParams, 'Unknown tool: invalid_tool_name');
+
+/** fake_mcp, plus the tool list COROS offers and tools whose call throws. */
+function fake_mcp_with(
+  replies: Record<string, Reply>,
+  opts: { offered?: string[]; throws?: Record<string, () => Error> },
+  calls: Array<{ name: string; args: unknown }> = [],
+): McpClient {
+  const base = fake_mcp(replies, calls);
+  return {
+    listTools: async () => {
+      if (!opts.offered) throw new Error('tools/list not supported');
+      return { tools: opts.offered.map(name => ({ name, inputSchema: { type: 'object' } })) };
+    },
+    callTool: async (req: { name: string; arguments: unknown }) => {
+      const make = opts.throws?.[req.name];
+      if (make) {
+        calls.push({ name: req.name, args: req.arguments });
+        throw make();
+      }
+      return base.callTool(req as Parameters<McpClient['callTool']>[0]);
     },
   } as unknown as McpClient;
 }
@@ -74,6 +103,52 @@ describe('pull_coros_week', () => {
   it('does not flag a genuinely empty week', async () => {
     const pull = await pull_coros_week(fake_mcp({ ...ALL, querySportRecords: { text: 'Sport Records (0 records)' } }), '2026-01-03');
     expect(pull.warnings).toEqual([]);
+  });
+
+  it('keeps the other tools when one call throws, and names the tool that threw', async () => {
+    const pull = await pull_coros_week(fake_mcp_with(ALL, { throws: { queryRestingHeartRate: unknown_tool } }), '2026-01-03');
+    expect(pull.activities).toHaveLength(4);
+    expect(pull.days.find(d => d.date === '2026-01-02')).toMatchObject({ hrv_avg: 58, load_ratio: 1.13 });
+    expect(pull.days.find(d => d.date === '2026-01-02')?.resting_hr).toBeUndefined();
+    expect(pull.warnings).toEqual(['queryRestingHeartRate: McpError: MCP error -32602: Unknown tool: invalid_tool_name']);
+  });
+
+  it('skips a tool COROS no longer offers and lists the new read tool names', async () => {
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const offered = [...COROS_READ_TOOLS.filter(t => t !== 'querySportRecords'), 'querySportRecordList', 'createWorkout'];
+    const pull = await pull_coros_week(fake_mcp_with(ALL, { offered }, calls), '2026-01-03');
+    expect(calls.map(c => c.name)).not.toContain('querySportRecords');
+    expect(pull.activities).toEqual([]);
+    expect(pull.days.find(d => d.date === '2026-01-03')).toMatchObject({ recovery_pct: 82 });
+    expect(pull.warnings).toEqual([
+      'querySportRecords: COROS no longer offers this tool',
+      'new COROS read tools: querySportRecordList',
+    ]);
+  });
+
+  it('calls every tool when the tool list itself fails', async () => {
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const pull = await pull_coros_week(fake_mcp_with(ALL, {}, calls), '2026-01-03');
+    expect(calls.map(c => c.name)).toContain('querySportRecords');
+    expect(pull.warnings).toEqual([]);
+  });
+
+  it('passes a lapsed sign-in on, so the sync says to reconnect', async () => {
+    const lapsed = () => new UnauthorizedError('expired');
+    await expect(pull_coros_week(fake_mcp_with(ALL, { throws: { queryDailyHealthData: lapsed } }), '2026-01-03'))
+      .rejects.toBeInstanceOf(UnauthorizedError);
+  });
+});
+
+describe('new_tool_names', () => {
+  it('says nothing while every expected tool is there, or when the list is unknown', () => {
+    expect(new_tool_names(new Set([...COROS_READ_TOOLS, 'queryBrandNew']))).toBeNull();
+    expect(new_tool_names(null)).toBeNull();
+  });
+
+  it('lists at most five read-style names and counts the rest', () => {
+    const offered = new Set(['getA', 'getB', 'queryC', 'queryD', 'queryE', 'queryF', 'queryG', 'deletePlan']);
+    expect(new_tool_names(offered)).toBe('new COROS read tools: getA, getB, queryC, queryD, queryE and 2 more');
   });
 });
 
@@ -240,6 +315,40 @@ describe('fill_activity_details', () => {
       tool === 'queryActivityLapData' ? LAPS('{"lapGroups":[]}') : { text: F.ACTIVITY_DETAIL });
     await db.execute("UPDATE coros_activities SET sets = NULL WHERE label_id = '100000000000000001'");
     expect((await fill_activity_details(client, db)).warnings).toEqual([]);
+  });
+
+  it('reports a detail tool that throws once, still fills the other tool, and retries next run', async () => {
+    const { fill_activity_details } = await import('@/lib/coros/sync');
+    const db = createClient({ url: ':memory:' });
+    const pull = await pull_coros_week(fake_mcp(ALL), '2026-01-03');
+    await save_coros_activities(db, pull.activities);
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const replies = { getActivityDetail: { text: F.ACTIVITY_DETAIL }, queryActivityLapData: LAPS(F.STRENGTH_LAPS_HEAVY) };
+
+    const first = await fill_activity_details(fake_mcp_with(replies, { throws: { getActivityDetail: unknown_tool } }, calls), db);
+    expect(first.warnings).toEqual(['getActivityDetail: McpError: MCP error -32602: Unknown tool: invalid_tool_name']);
+    expect(first.strength).toBe(1);
+    // Asked once, then left alone for the rest of this run
+    expect(calls.filter(c => c.name === 'getActivityDetail')).toHaveLength(1);
+
+    calls.length = 0;
+    const second = await fill_activity_details(fake_mcp_with(replies, {}, calls), db);
+    expect(second.warnings).toEqual([]);
+    expect(calls.map(c => c.name)).toEqual(['getActivityDetail', 'getActivityDetail']);
+  });
+
+  it('does not ask for details with a tool COROS no longer offers', async () => {
+    const { fill_activity_details } = await import('@/lib/coros/sync');
+    const db = createClient({ url: ':memory:' });
+    const pull = await pull_coros_week(fake_mcp(ALL), '2026-01-03');
+    await save_coros_activities(db, pull.activities);
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const offered = new Set(COROS_READ_TOOLS.filter(t => t !== 'queryActivityLapData'));
+    const client = fake_mcp({ getActivityDetail: { text: F.ACTIVITY_DETAIL } }, calls);
+
+    const result = await fill_activity_details(client, db, offered);
+    expect(result.warnings).toEqual(['queryActivityLapData: COROS no longer offers this tool']);
+    expect(calls.map(c => c.name)).toEqual(['getActivityDetail', 'getActivityDetail']);
   });
 
   it('leaves the rest for the next run past the cap, oldest last, and says how many', async () => {
