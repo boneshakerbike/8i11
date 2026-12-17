@@ -10,7 +10,11 @@
 import type { Client as LibsqlClient } from '@libsql/client';
 import type { Client as McpClient } from '@modelcontextprotocol/sdk/client/index.js';
 import { UnauthorizedError } from '@modelcontextprotocol/sdk/client/auth.js';
-import { call_coros_read_tool, coros_connection_status, describe_coros_error, with_coros, type CorosReadTool } from '@/lib/coros/mcp-client';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import {
+  COROS_READ_TOOLS, call_coros_read_tool, coros_connection_status, describe_coros_error, list_coros_tools, with_coros,
+  type CorosReadTool,
+} from '@/lib/coros/mcp-client';
 import {
   parse_activity_detail, parse_daily_health, parse_fitness, parse_recovery, parse_resting_hr,
   parse_sleep_hrv, parse_sport_records, parse_strength_laps, parse_training_load, parse_user_weight, tool_text,
@@ -48,6 +52,58 @@ export interface CorosPull {
   /** The profile weight right now, in pounds (COROS keeps no history of it). */
   weight_lbs: number | null;
   warnings: string[];
+  /** Tool names COROS offers right now, or null when it would not say. */
+  offered: Set<string> | null;
+}
+
+/** Most new tool names listed in one warning. */
+const MAX_NEW_NAMES = 5;
+
+/**
+ * The tools COROS offers right now, or null when the list itself fails (then
+ * every tool is simply tried). A lapsed sign-in is passed on, so the sync
+ * says to reconnect instead of listing a failure per tool.
+ */
+export async function offered_tools(client: McpClient): Promise<Set<string> | null> {
+  try {
+    return new Set((await list_coros_tools(client)).map(t => t.name));
+  } catch (err) {
+    if (err instanceof UnauthorizedError) throw err;
+    return null;
+  }
+}
+
+/**
+ * Call one read tool without letting it end the sync. A tool COROS no longer
+ * offers is skipped; a call that throws (for example MCP error -32602,
+ * Unknown tool) comes back as a warning naming the tool. A lapsed sign-in is
+ * passed on, since every other call would fail the same way.
+ */
+async function try_read_tool(
+  client: McpClient, offered: Set<string> | null, tool: CorosReadTool, args: Record<string, unknown>,
+): Promise<{ result: CallToolResult } | { warning: string }> {
+  if (offered && !offered.has(tool)) return { warning: `${tool}: COROS no longer offers this tool` };
+  try {
+    return { result: await call_coros_read_tool(client, tool, args) };
+  } catch (err) {
+    if (err instanceof UnauthorizedError) throw err;
+    return { warning: `${tool}: ${describe_coros_error(err).slice(0, 160)}` };
+  }
+}
+
+/**
+ * When an expected tool is gone, the read-style names COROS now offers that
+ * this app does not know, so a renamed tool can be matched to its new name.
+ * Listed only, never called: the allowlist still decides what is called.
+ */
+export function new_tool_names(offered: Set<string> | null): string | null {
+  if (!offered) return null;
+  const known = new Set<string>(COROS_READ_TOOLS);
+  if ([...known].every(t => offered.has(t))) return null;
+  const fresh = [...offered].filter(n => !known.has(n) && /^(query|get)/i.test(n)).sort();
+  if (fresh.length === 0) return null;
+  const more = fresh.length > MAX_NEW_NAMES ? ` and ${fresh.length - MAX_NEW_NAMES} more` : '';
+  return `new COROS read tools: ${fresh.slice(0, MAX_NEW_NAMES).join(', ')}${more}`;
 }
 
 /** Call the read tools and parse them. `today` is YYYY-MM-DD in Mountain Time. */
@@ -55,6 +111,7 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
   const start = compact(shift_date(today, 6));
   const end = compact(today);
   const warnings: string[] = [];
+  const offered = await offered_tools(client);
   const by_date = new Map<string, CorosDay>();
   const day = (date: string) => {
     let d = by_date.get(date);
@@ -63,7 +120,12 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
   };
 
   async function read<T>(tool: CorosReadTool, args: Record<string, unknown>, parse: (text: string) => T, count: (v: T) => number): Promise<T | null> {
-    const result = await call_coros_read_tool(client, tool, args);
+    const call = await try_read_tool(client, offered, tool, args);
+    if ('warning' in call) {
+      warnings.push(call.warning);
+      return null;
+    }
+    const { result } = call;
     const text = tool_text(result);
     if (result.isError) {
       warnings.push(`${tool}: ${text.slice(0, 120) || 'error'}`);
@@ -100,7 +162,10 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
   const activities = await read('querySportRecords', { startDate: start, endDate: end, limit: 50 }, parse_sport_records, len) ?? [];
   const weight_lbs = await read('queryUserInfo', {}, parse_user_weight, one);
 
-  return { days: [...by_date.values()], activities, weight_lbs, warnings };
+  const renamed = new_tool_names(offered);
+  if (renamed) warnings.push(renamed);
+
+  return { days: [...by_date.values()], activities, weight_lbs, warnings, offered };
 }
 
 /** Most detail or lap calls per run; a normal day adds one to three activities. */
@@ -115,17 +180,29 @@ const RIDE_TYPES = new Set([200, 202, 203, 204, 205]);
  * (its exercises, to tell heavy lifting from mobility). Each activity is
  * marked fetched after a successful call, found or not, so it is not asked
  * again every day. A failed call is retried on the next run. Past the per-run
- * cap, the rest wait for the next run and `waiting` says how many.
+ * cap, the rest wait for the next run and `waiting` says how many. A tool that
+ * is gone or throws is reported once and not asked again this run, so the
+ * other tool's activities still fill in.
  */
-export async function fill_activity_details(client: McpClient, db: LibsqlClient): Promise<{ filled: number; strength: number; waiting: number; warnings: string[] }> {
+export async function fill_activity_details(
+  client: McpClient, db: LibsqlClient, offered: Set<string> | null = null,
+): Promise<{ filled: number; strength: number; waiting: number; warnings: string[] }> {
   const warnings: string[] = [];
+  const broken = new Set<CorosReadTool>();
   let filled = 0;
   let strength = 0;
   const queue = await activities_needing_detail(db);
   for (const a of queue.slice(0, MAX_DETAIL_CALLS)) {
     const is_strength = a.sport_type === STRENGTH_SPORT_TYPE;
     const tool = is_strength ? 'queryActivityLapData' : 'getActivityDetail';
-    const result = await call_coros_read_tool(client, tool, { labelId: a.label_id, sportType: a.sport_type });
+    if (broken.has(tool)) continue;
+    const call = await try_read_tool(client, offered, tool, { labelId: a.label_id, sportType: a.sport_type });
+    if ('warning' in call) {
+      warnings.push(call.warning);
+      broken.add(tool);
+      continue;
+    }
+    const { result } = call;
     const text = tool_text(result);
     if (result.isError) {
       warnings.push(`${tool}: ${text.slice(0, 120) || 'error'}`);
@@ -171,7 +248,7 @@ export async function sync_coros(db: LibsqlClient, origin: string, today: string
           weight_warnings.push(`weight not saved: ${err instanceof Error ? err.message.slice(0, 120) : String(err)}`);
         }
       }
-      const details = await fill_activity_details(client, db);
+      const details = await fill_activity_details(client, db, pull.offered);
       return {
         days, activities, weight_saved, weight: pull.weight_lbs, details,
         warnings: [...pull.warnings, ...weight_warnings, ...details.warnings],
