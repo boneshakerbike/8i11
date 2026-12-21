@@ -79,7 +79,7 @@ export async function ensure_coros_tables(db: Client): Promise<void> {
   ], 'write');
   // Added after the table first shipped. ALTER fails harmlessly once a column exists.
   for (const column of [
-    'detail_fetched_at INTEGER', // when getActivityDetail was last read
+    'detail_fetched_at INTEGER', // when the activity summary (or lap data) was last read
     'detail_version INTEGER',    // DETAIL_VERSION of the parser that read it
     'aerobic_te REAL',
     'anaerobic_te REAL',

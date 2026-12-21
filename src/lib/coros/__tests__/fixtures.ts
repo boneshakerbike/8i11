@@ -2,6 +2,9 @@
  * COROS MCP tool output in the exact format seen in the Phase 0 preview test
  * (2026-10-12), with made-up values, generic place names and no GPS
  * coordinates. Never paste real tool output here.
+ *
+ * Exception: DAILY_HEALTH's "Heart Rate" line follows COROS's 2026-12-17 tool
+ * guide (resting heart rate per day), not a reply seen yet.
  */
 
 export const DAILY_HEALTH = `Daily Health Data — Last 7 days | Resting HR: 45 bpm | HRV Baseline: 40 ms
@@ -13,6 +16,7 @@ Stress: Avg 40
 
 --- 20260102 ---
 Steps: 4,000 | Calories: 1,700 kcal | Exercise: 45 min | Floors: 3
+Heart Rate: Avg 61 bpm | Min 42 bpm | Max 150 bpm | Resting HR: 47 bpm
 Stress: Avg 30
 Sleep Summary:
   Total: 7h 30min | Deep: 1h 10min | Light: 4h 20min | REM: 1h 30min | Awake: 30 min
@@ -43,13 +47,6 @@ Sleep HRV Time Series — Last 7 days
   timestamp=1767300000, timezone=-28, hrv=55 ms, status=4, confidence=100000
 2026-01-03:
   timestamp=1767386400, timezone=-28, hrv=80 ms, status=4, confidence=95000`;
-
-export const RESTING_HR = `Resting Heart Rate — Last 7 days
-========================
-
-2026-01-03: 44 bpm
-2026-01-02: 47 bpm
-2026-01-01: No data`;
 
 export const RECOVERY = `Recovery Status
 ========================
@@ -112,7 +109,7 @@ export const SPORT_RECORDS = `Sport Records — 2026-01-01 to 2026-01-03 (4 reco
    Average Pace: 3:20 /km | Avg HR: 125 bpm | Calories: 1,400 kcal
    LabelId: 100000000000000004 | SportType: 9806`;
 
-/** getActivityDetail for a ride (labelId + sportType), same layout as the real reply. */
+/** queryActivitySummary (getActivityDetail before 2026-12-17) for a ride, same layout as the real reply. */
 export const ACTIVITY_DETAIL = `🚴 Mountain Bike Activity Details
 ========================================
 

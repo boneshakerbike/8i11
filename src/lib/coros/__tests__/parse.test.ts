@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   clock_seconds, duration_text_min, iso_date, parse_daily_health, parse_fitness, parse_recovery,
-  parse_resting_hr, parse_sleep_hrv, parse_sport_records, parse_strength_laps, parse_training_load, parse_user_weight, tool_text,
+  parse_sleep_hrv, parse_sport_records, parse_strength_laps, parse_training_load, parse_user_weight, tool_text,
 } from '@/lib/coros/parse';
 import * as F from './fixtures';
 
@@ -38,6 +38,16 @@ describe('parse_daily_health', () => {
     expect(days.map(d => d.date)).toEqual(['2026-01-01', '2026-01-02']);
   });
 
+  it('reads a day\'s resting heart rate, but not the account-wide header value', () => {
+    expect(days.map(d => d.resting_hr)).toEqual([null, 47]);
+  });
+
+  it('reads the resting heart rate however COROS labels it', () => {
+    for (const line of ['Resting HR: 44 bpm', 'Resting Heart Rate: 44 bpm', 'Heart Rate: Avg 61 bpm | Min 42 bpm | Max 150 bpm | Resting 44 bpm']) {
+      expect(parse_daily_health(`--- 20260103 ---\n${line}`)[0].resting_hr).toBe(44);
+    }
+  });
+
   it('reads steps, exercise and stress', () => {
     expect(days[0]).toMatchObject({ steps: 12345, exercise_min: 125, stress_avg: 40, sleep_total_min: null });
   });
@@ -62,16 +72,6 @@ describe('parse_sleep_hrv', () => {
   });
 });
 
-describe('parse_resting_hr', () => {
-  it('reads values and no-data days', () => {
-    expect(parse_resting_hr(F.RESTING_HR)).toEqual([
-      { date: '2026-01-03', resting_hr: 44 },
-      { date: '2026-01-02', resting_hr: 47 },
-      { date: '2026-01-01', resting_hr: null },
-    ]);
-  });
-});
-
 describe('parse_recovery and parse_fitness', () => {
   it('reads the current recovery state', () => {
     expect(parse_recovery(F.RECOVERY)).toEqual({ recovery_pct: 82, level: 'Moderate training allowed', full_recovery_hours: 20 });
@@ -81,8 +81,17 @@ describe('parse_recovery and parse_fitness', () => {
     expect(parse_fitness(F.FITNESS)).toEqual({ vo2max: 50 });
   });
 
+  it('reads the same values under queryEvoLab\'s possible labels', () => {
+    expect(parse_recovery('Recovery Status: 64%\nLevel: Light training\nEstimated Time to Full Recovery: 30h')).toEqual({
+      recovery_pct: 64, level: 'Light training', full_recovery_hours: 30,
+    });
+    expect(parse_fitness('VO2 Max: 48')).toEqual({ vo2max: 48 });
+    expect(parse_fitness('VO₂ max: 47')).toEqual({ vo2max: 47 });
+  });
+
   it('returns null when the text has no value', () => {
     expect(parse_recovery('Recovery Status\n(no data)')).toBeNull();
+    expect(parse_recovery('Estimated Full Recovery: 20h')).toBeNull();
     expect(parse_fitness('nothing')).toBeNull();
   });
 });

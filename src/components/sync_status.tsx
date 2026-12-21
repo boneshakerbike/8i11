@@ -3,17 +3,21 @@
 /**
  * One line saying whether the daily health sync ran. Shown on the pages Bill
  * opens anyway, so a stopped job is noticed without checking Vercel logs.
+ * Red for a sync that failed or stopped; amber, with the specifics folded
+ * away, when the data arrived but a few extras did not.
  */
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
+import type { SyncHealth } from '@/lib/health/sync-runs'
 
 interface Status {
-  health: { level: 'ok' | 'problem' | 'late' | 'never'; message: string }
+  health: SyncHealth
   coros_connected: boolean
 }
 
-export default function SyncStatus() {
+/** `refresh`: bump to reload, e.g. after the COROS pull that runs when the page opens. */
+export default function SyncStatus({ refresh = 0 }: { refresh?: number }) {
   const [status, setStatus] = useState<Status | null>(null)
 
   useEffect(() => {
@@ -21,10 +25,19 @@ export default function SyncStatus() {
       .then(r => (r.ok ? r.json() : null))
       .then(setStatus)
       .catch(() => setStatus(null))
-  }, [])
+  }, [refresh])
 
   if (!status) return null
   const { health, coros_connected } = status
+
+  if (health.level === 'warning' && coros_connected) {
+    return (
+      <details role="status" className="mb-3 px-3 py-2 rounded border border-amber-500/40 bg-amber-500/10 text-xs text-amber-200">
+        <summary className="cursor-pointer">{health.message} Details</summary>
+        <p className="mt-1 text-amber-200/80 break-words">{health.details}</p>
+      </details>
+    )
+  }
   // Never having run is expected before the first midday run, not a problem
   const calm = (health.level === 'ok' || health.level === 'never') && coros_connected
 

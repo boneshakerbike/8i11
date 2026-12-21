@@ -90,9 +90,16 @@ export interface CorosDailyHealth {
   sleep_rem_min: number | null;
   sleep_awake_min: number | null;
   sleep_hr_avg: number | null;
+  resting_hr: number | null;
 }
 
-/** queryDailyHealthData */
+/**
+ * queryDailyHealthData. Since COROS's 2026-12-17 release each day can carry
+ * that day's resting heart rate (queryRestingHeartRate was folded in here).
+ * The label is matched loosely: "Resting HR: 44 bpm", "Resting Heart Rate:
+ * 44 bpm" or "Resting 44 bpm". The header's account-wide Resting HR sits
+ * before the first day, so it is never filed under a day.
+ */
 export function parse_daily_health(text: string): CorosDailyHealth[] {
   return blocks_by_date(text, /^---\s*(\d{8})\s*---$/).map(([date, b]) => {
     const dur = (label: string) => duration_text_min(b.match(new RegExp(`${label}:\\s*([^|\\n]+)`))?.[1]);
@@ -109,6 +116,7 @@ export function parse_daily_health(text: string): CorosDailyHealth[] {
       sleep_rem_min: sleep_dur('REM'),
       sleep_awake_min: sleep_dur('Awake'),
       sleep_hr_avg: match_num(sleep, /Sleep HR:\s*Avg\s*([\d.]+)/),
+      resting_hr: match_num(b, /Resting(?:\s+(?:HR|Heart Rate))?:?\s*([\d.]+)\s*bpm/i),
     };
   });
 }
@@ -139,34 +147,32 @@ export function parse_sleep_hrv(text: string): CorosSleepHrv[] {
   });
 }
 
-/** queryRestingHeartRate */
-export function parse_resting_hr(text: string): Array<{ date: string; resting_hr: number | null }> {
-  return [...text.matchAll(/^(\d{4}-\d{2}-\d{2}):\s*(.+)$/gm)].map(m => ({
-    date: m[1],
-    resting_hr: match_num(m[2], /^([\d.]+)\s*bpm/),
-  }));
-}
-
 export interface CorosRecovery {
   recovery_pct: number | null;
   level: string | null;
   full_recovery_hours: number | null;
 }
 
-/** queryRecoveryStatus: current state only, no date in the text. */
+/**
+ * queryEvoLab, section recovery (formerly queryRecoveryStatus): current state
+ * only, no date in the text. "Recovery: 82%" or "Recovery Status: 82%".
+ */
 export function parse_recovery(text: string): CorosRecovery | null {
-  const pct = match_num(text, /Recovery:\s*([\d.]+)\s*%/);
+  const pct = match_num(text, /Recovery(?:\s+(?:Status|Percentage|Rate))?:\s*([\d.]+)\s*%/i);
   if (pct == null) return null;
   return {
     recovery_pct: pct,
     level: text.match(/Level:\s*(.+)/)?.[1]?.trim() ?? null,
-    full_recovery_hours: match_num(text, /Estimated Full Recovery:\s*([\d.]+)\s*h/),
+    full_recovery_hours: match_num(text, /Estimated (?:Full Recovery|Time to Full Recovery):\s*([\d.]+)\s*h/i),
   };
 }
 
-/** queryFitnessAssessmentOverview: VO2max is all the plan uses. */
+/**
+ * queryEvoLab, section overview (formerly queryFitnessAssessmentOverview):
+ * VO2max is all the plan uses. "VO2max: 50", "VO2 Max: 50" or "VO₂ max: 50".
+ */
 export function parse_fitness(text: string): { vo2max: number | null } | null {
-  const vo2max = match_num(text, /VO2max:\s*([\d.]+)/);
+  const vo2max = match_num(text, /VO[2₂]\s*max:\s*([\d.]+)/i);
   return vo2max == null ? null : { vo2max };
 }
 
@@ -178,7 +184,7 @@ export interface CorosTrainingLoad {
   ratio: number | null;
 }
 
-/** queryTrainingLoadAssessment (stored and shown, never used to coach). */
+/** queryEvoLab, section trainingLoad (formerly queryTrainingLoadAssessment). Stored and shown, never used to coach. */
 export function parse_training_load(text: string): CorosTrainingLoad[] {
   return blocks_by_date(text, /^(\d{4}-\d{2}-\d{2})$/).map(([date, b]) => ({
     date,
@@ -243,7 +249,7 @@ export interface CorosActivityDetail {
 }
 
 /**
- * getActivityDetail: elevation gain and loss, kept separate so a lift-served
+ * queryActivitySummary (getActivityDetail before 2026-12-17): elevation gain and loss, kept separate so a lift-served
  * park day (big descent, little climbing) is never read as climbing, plus
  * COROS's intensity read of the session (training effect and focus), which is
  * how an interval session is recognized. Returns null when none are present.
