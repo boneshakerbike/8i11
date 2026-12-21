@@ -8,8 +8,9 @@ import * as F from './fixtures';
 const status = vi.fn();
 let replies: Record<string, { text: string; raw?: boolean }> = {};
 const fake_mcp = {
-  callTool: async ({ name }: { name: string }) => {
-    const r = replies[name] ?? { text: '' };
+  callTool: async ({ name, arguments: args }: { name: string; arguments?: { section?: string } }) => {
+    // queryEvoLab answers per section: key "queryEvoLab:recovery" and so on
+    const r = (args?.section ? replies[`${name}:${args.section}`] : undefined) ?? replies[name] ?? { text: '' };
     return { content: [{ type: 'text', text: r.raw ? r.text : JSON.stringify(r.text) }], isError: false };
   },
 } as unknown as McpClient;
@@ -26,12 +27,11 @@ import { COROS_JOB, latest_sync_run, sync_health, type SyncRun } from '@/lib/hea
 const GOOD: typeof replies = {
   queryDailyHealthData: { text: F.DAILY_HEALTH },
   querySleepHrv: { text: F.SLEEP_HRV },
-  queryRestingHeartRate: { text: F.RESTING_HR },
-  queryTrainingLoadAssessment: { text: F.TRAINING_LOAD },
-  queryRecoveryStatus: { text: F.RECOVERY },
-  queryFitnessAssessmentOverview: { text: F.FITNESS },
+  'queryEvoLab:trainingLoad': { text: F.TRAINING_LOAD },
+  'queryEvoLab:recovery': { text: F.RECOVERY },
+  'queryEvoLab:overview': { text: F.FITNESS },
   querySportRecords: { text: F.SPORT_RECORDS },
-  getActivityDetail: { text: F.ACTIVITY_DETAIL },
+  queryActivitySummary: { text: F.ACTIVITY_DETAIL },
   queryActivityLapData: { text: F.STRENGTH_LAPS_MOBILITY, raw: true },
 };
 
@@ -70,10 +70,20 @@ describe('sync_coros_now (Sync now, Coach page, session start)', () => {
 
   it('puts unreadable text in the logged warning', async () => {
     status.mockResolvedValue({ connected: true, registered: true });
-    replies = { ...GOOD, queryRecoveryStatus: { text: 'Service is under maintenance' } };
+    replies = { ...GOOD, 'queryEvoLab:recovery': { text: 'Service is under maintenance' } };
     await sync_coros_now(db, 'https://8i11.vercel.app', '2026-01-03');
     const logged = await latest_sync_run(db, COROS_JOB);
     expect(logged?.ok).toBe(false);
-    expect(logged?.steps[0].detail).toContain('queryRecoveryStatus: text returned but nothing parsed (format change?): "Service is under maintenance"');
+    expect(logged?.steps[0].detail).toContain('queryEvoLab recovery: text returned but nothing parsed (format change?): "Service is under maintenance"');
+    // Days and activities were saved, so this is partial: an amber line, not red
+    expect(logged?.steps[0].partial).toBe(true);
+  });
+
+  it('is not partial when nothing arrived', async () => {
+    status.mockResolvedValue({ connected: true, registered: true });
+    replies = { querySportRecords: { text: 'A brand new layout nobody has seen' } };
+    const step = await sync_coros_now(db, 'https://8i11.vercel.app', '2026-01-03');
+    expect(step).toMatchObject({ ok: false });
+    expect(step.partial).toBeUndefined();
   });
 });

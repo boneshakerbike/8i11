@@ -19,18 +19,24 @@ import { CorosOAuthProvider } from '@/lib/coros/oauth-provider';
  */
 export const COROS_MCP_URL = process.env.COROS_MCP_URL || 'https://mcpus.coros.com/mcp';
 
+/**
+ * Names as of COROS's 2026-12-17 release (github.com/coroslab/COROS-MCP,
+ * docs/en/tools.md). That release folded queryRestingHeartRate into
+ * queryDailyHealthData; queryRecoveryStatus, queryFitnessAssessmentOverview
+ * and queryTrainingLoadAssessment into queryEvoLab (one `section` each); and
+ * renamed getActivityDetail to queryActivitySummary.
+ */
 export const COROS_READ_TOOLS = [
   'queryDailyHealthData',
   'querySleepOverview',
   'querySleepHrv',
-  'queryRestingHeartRate',
-  'queryRecoveryStatus',
-  'queryFitnessAssessmentOverview',
-  'queryTrainingLoadAssessment',
+  // Fitness (VO2max), recovery and training load, by `section`
+  'queryEvoLab',
   'querySportRecords',
-  'getActivityDetail',
+  // One activity's summary: elevation, training effect and focus
+  'queryActivitySummary',
   // Per-set strength exercise names (COROS's tool description); how heavy
-  // strength is told apart from yoga, since getActivityDetail has only a set count.
+  // strength is told apart from yoga, since the summary has only a set count.
   'queryActivityLapData',
   // Profile: the weight Bill enters each morning (height, birthday and gender
   // in the same reply are ignored and never stored).

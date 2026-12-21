@@ -527,7 +527,7 @@ export default function CoachToday() {
           </div>
         </div>
 
-        <SyncStatus />
+        <SyncStatus refresh={corosVersion} />
         <WeeklyScorecard refresh={corosVersion} />
         <StrengthLog refresh={corosVersion} onChange={() => setCorosVersion(v => v + 1)} />
 

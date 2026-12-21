@@ -10,6 +10,8 @@ export interface SyncStep {
   step: string;
   ok: boolean;
   detail: string;
+  /** Not ok, but the main data was saved: only some extras are missing. */
+  partial?: boolean;
 }
 
 export interface SyncRun {
@@ -62,8 +64,11 @@ export async function latest_sync_run(db: Client, job: string): Promise<SyncRun 
 }
 
 export interface SyncHealth {
-  level: 'ok' | 'problem' | 'late' | 'never';
+  /** warning: every problem was partial, so the data itself arrived. */
+  level: 'ok' | 'warning' | 'problem' | 'late' | 'never';
   message: string;
+  /** For a warning: what was missing, shown only when asked for. */
+  details?: string;
 }
 
 const mt_time = (s: number) => new Date(s * 1000).toLocaleString('en-US', {
@@ -81,7 +86,9 @@ export const COROS_JOB = 'coros';
  * bigger problem. When a COROS pull ran after the daily job (`coros_run`), its
  * result replaces the daily job's COROS step, so a later good pull clears a
  * midday failure and a later failed pull is shown. Lateness still follows the
- * daily job alone, since only it syncs Oura and computes trends.
+ * daily job alone, since only it syncs Oura and computes trends. When every
+ * problem is partial (the data was saved, some extras were not), the level is
+ * a warning, not a problem.
  */
 export function sync_health(run: SyncRun | null, now_s: number, coros_run: SyncRun | null = null): SyncHealth {
   if (!run) return { level: 'never', message: 'Daily sync has not run yet. It runs each day at noon Mountain Time.' };
@@ -96,8 +103,12 @@ export function sync_health(run: SyncRun | null, now_s: number, coros_run: SyncR
     ? run.steps.map(s => (s.step === 'coros' ? { ...later_coros, step: `coros (${mt_time(later.finished_at)})` } : s))
     : run.steps;
   const failed = steps.filter(s => !s.ok);
+  const listed = failed.map(s => `${s.step}: ${s.detail}`).join('; ');
+  if (failed.length > 0 && failed.every(s => s.partial)) {
+    return { level: 'warning', message: `Daily sync ran ${mt_time(run.finished_at)}. Data saved; a few COROS details were missing.`, details: listed };
+  }
   if (failed.length > 0) {
-    return { level: 'problem', message: `Daily sync ran ${mt_time(run.finished_at)} with problems: ${failed.map(s => `${s.step}: ${s.detail}`).join('; ')}` };
+    return { level: 'problem', message: `Daily sync ran ${mt_time(run.finished_at)} with problems: ${listed}` };
   }
   const recovered = later && later_coros?.ok && daily_coros && !daily_coros.ok ? ` COROS synced again ${mt_time(later.finished_at)}.` : '';
   return { level: 'ok', message: `Daily sync ran ${mt_time(run.finished_at)}.${recovered}` };

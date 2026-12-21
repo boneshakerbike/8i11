@@ -24,6 +24,26 @@ describe('sync_health', () => {
     expect(h).toEqual({ level: 'problem', message: 'Daily sync ran Tue 12:02 PM with problems: coros: COROS needs reconnecting' });
   });
 
+  it('calls it a warning, with the specifics kept apart, when every problem is partial', () => {
+    const h = sync_health(run({ ok: false, steps: [
+      { step: 'oura', ok: true, detail: '1 days synced' },
+      { step: 'coros', ok: false, partial: true, detail: '7 days, 17 activities; queryEvoLab recovery: rate limited' },
+    ] }), FINISHED + 60);
+    expect(h).toEqual({
+      level: 'warning',
+      message: 'Daily sync ran Tue 12:02 PM. Data saved; a few COROS details were missing.',
+      details: 'coros: 7 days, 17 activities; queryEvoLab recovery: rate limited',
+    });
+  });
+
+  it('stays a problem when any failed step saved nothing', () => {
+    const h = sync_health(run({ ok: false, steps: [
+      { step: 'oura', ok: false, detail: 'Oura token expired' },
+      { step: 'coros', ok: false, partial: true, detail: '7 days, 17 activities; queryEvoLab recovery: rate limited' },
+    ] }), FINISHED + 60);
+    expect(h.level).toBe('problem');
+  });
+
   describe('with a later COROS pull', () => {
     const failed_daily = run({ ok: false, steps: [
       { step: 'oura', ok: true, detail: '1 days synced' },

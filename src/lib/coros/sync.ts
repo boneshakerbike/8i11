@@ -16,7 +16,7 @@ import {
   type CorosReadTool,
 } from '@/lib/coros/mcp-client';
 import {
-  parse_activity_detail, parse_daily_health, parse_fitness, parse_recovery, parse_resting_hr,
+  parse_activity_detail, parse_daily_health, parse_fitness, parse_recovery,
   parse_sleep_hrv, parse_sport_records, parse_strength_laps, parse_training_load, parse_user_weight, tool_text,
   type CorosActivity,
 } from '@/lib/coros/parse';
@@ -80,14 +80,14 @@ export async function offered_tools(client: McpClient): Promise<Set<string> | nu
  * passed on, since every other call would fail the same way.
  */
 async function try_read_tool(
-  client: McpClient, offered: Set<string> | null, tool: CorosReadTool, args: Record<string, unknown>,
+  client: McpClient, offered: Set<string> | null, tool: CorosReadTool, args: Record<string, unknown>, label: string = tool,
 ): Promise<{ result: CallToolResult } | { warning: string }> {
-  if (offered && !offered.has(tool)) return { warning: `${tool}: COROS no longer offers this tool` };
+  if (offered && !offered.has(tool)) return { warning: `${label}: COROS no longer offers this tool` };
   try {
     return { result: await call_coros_read_tool(client, tool, args) };
   } catch (err) {
     if (err instanceof UnauthorizedError) throw err;
-    return { warning: `${tool}: ${describe_coros_error(err).slice(0, 160)}` };
+    return { warning: `${label}: ${describe_coros_error(err).slice(0, 160)}` };
   }
 }
 
@@ -119,8 +119,11 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
     return d;
   };
 
-  async function read<T>(tool: CorosReadTool, args: Record<string, unknown>, parse: (text: string) => T, count: (v: T) => number): Promise<T | null> {
-    const call = await try_read_tool(client, offered, tool, args);
+  /** `label` names the call in warnings; queryEvoLab is called once per section. */
+  async function read<T>(
+    tool: CorosReadTool, args: Record<string, unknown>, parse: (text: string) => T, count: (v: T) => number, label: string = tool,
+  ): Promise<T | null> {
+    const call = await try_read_tool(client, offered, tool, args, label);
     if ('warning' in call) {
       warnings.push(call.warning);
       return null;
@@ -128,12 +131,12 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
     const { result } = call;
     const text = tool_text(result);
     if (result.isError) {
-      warnings.push(`${tool}: ${text.slice(0, 120) || 'error'}`);
+      warnings.push(`${label}: ${text.slice(0, 120) || 'error'}`);
       return null;
     }
     const parsed = parse(text);
     if (text.trim() && count(parsed) === 0 && !/no data|0 records/i.test(text)) {
-      warnings.push(`${tool}: text returned but nothing parsed (format change?): ${unparsed_preview(result, text)}`);
+      warnings.push(`${label}: text returned but nothing parsed (format change?): ${unparsed_preview(result, text)}`);
     }
     return parsed;
   }
@@ -141,22 +144,24 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
   const len = <T>(v: T[] | null) => v?.length ?? 0;
   const one = (v: unknown) => (v ? 1 : 0);
 
+  // Steps, stress, sleep and (since 2026-12-17) each day's resting heart rate
   for (const h of await read('queryDailyHealthData', { days: 7 }, parse_daily_health, len) ?? []) {
-    Object.assign(day(h.date), h);
+    const { resting_hr, ...rest } = h;
+    Object.assign(day(h.date), rest);
+    // A day without a reading leaves an earlier value alone
+    if (resting_hr != null) day(h.date).resting_hr = resting_hr;
   }
   for (const h of await read('querySleepHrv', { startDate: start, endDate: end, days: 7 }, parse_sleep_hrv, len) ?? []) {
     Object.assign(day(h.date), { hrv_avg: h.hrv_avg, hrv_status: h.status, hrv_baseline: h.baseline });
   }
-  for (const r of await read('queryRestingHeartRate', { days: 7 }, parse_resting_hr, len) ?? []) {
-    day(r.date).resting_hr = r.resting_hr;
-  }
-  for (const l of await read('queryTrainingLoadAssessment', { days: 7 }, parse_training_load, len) ?? []) {
+  // queryEvoLab takes only `days` for training load
+  for (const l of await read('queryEvoLab', { section: 'trainingLoad', days: 7 }, parse_training_load, len, 'queryEvoLab trainingLoad') ?? []) {
     Object.assign(day(l.date), { load_short: l.short_term, load_long: l.long_term, load_ratio: l.ratio, load_comment: l.comment });
   }
-  // Recovery and VO2max are current values with no date: file them under today.
-  const recovery = await read('queryRecoveryStatus', {}, parse_recovery, one);
+  // Recovery and VO2max: no dates asks for the current values, filed under today.
+  const recovery = await read('queryEvoLab', { section: 'recovery' }, parse_recovery, one, 'queryEvoLab recovery');
   if (recovery) Object.assign(day(today), { recovery_pct: recovery.recovery_pct, recovery_level: recovery.level });
-  const fitness = await read('queryFitnessAssessmentOverview', {}, parse_fitness, one);
+  const fitness = await read('queryEvoLab', { section: 'overview' }, parse_fitness, one, 'queryEvoLab overview');
   if (fitness) day(today).vo2max = fitness.vo2max;
 
   const activities = await read('querySportRecords', { startDate: start, endDate: end, limit: 50 }, parse_sport_records, len) ?? [];
@@ -175,7 +180,7 @@ export const MAX_DETAIL_CALLS = 10;
 const RIDE_TYPES = new Set([200, 202, 203, 204, 205]);
 
 /**
- * Ask once per activity: getActivityDetail for an outdoor activity (elevation
+ * Ask once per activity: queryActivitySummary for an outdoor activity (elevation
  * gain and loss, training effect), queryActivityLapData for a strength session
  * (its exercises, to tell heavy lifting from mobility). Each activity is
  * marked fetched after a successful call, found or not, so it is not asked
@@ -194,7 +199,7 @@ export async function fill_activity_details(
   const queue = await activities_needing_detail(db);
   for (const a of queue.slice(0, MAX_DETAIL_CALLS)) {
     const is_strength = a.sport_type === STRENGTH_SPORT_TYPE;
-    const tool = is_strength ? 'queryActivityLapData' : 'getActivityDetail';
+    const tool = is_strength ? 'queryActivityLapData' : 'queryActivitySummary';
     if (broken.has(tool)) continue;
     const call = await try_read_tool(client, offered, tool, { labelId: a.label_id, sportType: a.sport_type });
     if ('warning' in call) {
@@ -221,7 +226,7 @@ export async function fill_activity_details(
     if (detail?.ascent_m != null) filled++;
     // An outdoor ride always has elevation, so a missing line there means the
     // format changed. Walks and runs may legitimately have none.
-    else if (RIDE_TYPES.has(a.sport_type)) warnings.push(`getActivityDetail ${a.label_id}: ride has no elevation line (format change?)`);
+    else if (RIDE_TYPES.has(a.sport_type)) warnings.push(`queryActivitySummary ${a.label_id}: ride has no elevation line (format change?)`);
     await save_activity_detail(db, a.label_id, detail);
   }
   return { filled, strength, waiting: Math.max(0, queue.length - MAX_DETAIL_CALLS), warnings };
@@ -259,7 +264,10 @@ export async function sync_coros(db: LibsqlClient, origin: string, today: string
     const waiting = outcome.details.waiting > 0 ? `, ${outcome.details.waiting} more next run` : '';
     const weight = outcome.weight_saved ? `, weight ${outcome.weight} lb` : '';
     const detail = [`${outcome.days} days, ${outcome.activities} activities${weight}${elevation}${exercises}${waiting}`, ...outcome.warnings].join('; ');
-    return { step: 'coros', ok: outcome.warnings.length === 0, detail };
+    const ok = outcome.warnings.length === 0;
+    // Days or activities arrived, so a warning means an extra is missing, not the sync
+    const partial = !ok && (outcome.days > 0 || outcome.activities > 0);
+    return { step: 'coros', ok, detail, ...(partial ? { partial } : {}) };
   } catch (err) {
     if (err instanceof UnauthorizedError) {
       return { step: 'coros', ok: false, detail: 'COROS needs reconnecting (open COROS, then Connect COROS)' };

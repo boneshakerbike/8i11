@@ -15,7 +15,9 @@ function fake_mcp(replies: Record<string, Reply>, calls: Array<{ name: string; a
   return {
     callTool: async ({ name, arguments: args }: { name: string; arguments: unknown }) => {
       calls.push({ name, args });
-      const r = replies[name] ?? { text: '' };
+      // queryEvoLab answers per section: key "queryEvoLab:recovery" and so on
+      const section = (args as { section?: string } | undefined)?.section;
+      const r = (section ? replies[`${name}:${section}`] : undefined) ?? replies[name] ?? { text: '' };
       return { content: [{ type: 'text', text: r.raw ? r.text : JSON.stringify(r.text) }], isError: r.isError ?? false };
     },
   } as unknown as McpClient;
@@ -50,10 +52,9 @@ function fake_mcp_with(
 const ALL: Record<string, Reply> = {
   queryDailyHealthData: { text: F.DAILY_HEALTH },
   querySleepHrv: { text: F.SLEEP_HRV },
-  queryRestingHeartRate: { text: F.RESTING_HR },
-  queryTrainingLoadAssessment: { text: F.TRAINING_LOAD },
-  queryRecoveryStatus: { text: F.RECOVERY },
-  queryFitnessAssessmentOverview: { text: F.FITNESS },
+  'queryEvoLab:trainingLoad': { text: F.TRAINING_LOAD },
+  'queryEvoLab:recovery': { text: F.RECOVERY },
+  'queryEvoLab:overview': { text: F.FITNESS },
   querySportRecords: { text: F.SPORT_RECORDS },
 };
 
@@ -63,7 +64,7 @@ describe('pull_coros_week', () => {
     const by = Object.fromEntries(pull.days.map(d => [d.date, d]));
 
     expect(by['2026-01-02']).toMatchObject({ sleep_total_min: 450, hrv_avg: 58, hrv_status: 'Below normal', resting_hr: 47, load_ratio: 1.13 });
-    expect(by['2026-01-03']).toMatchObject({ hrv_avg: 75, resting_hr: 44, recovery_pct: 82, vo2max: 50 });
+    expect(by['2026-01-03']).toMatchObject({ hrv_avg: 75, recovery_pct: 82, vo2max: 50 });
     expect(pull.activities).toHaveLength(4);
     expect(pull.warnings).toEqual([]);
   });
@@ -74,16 +75,21 @@ describe('pull_coros_week', () => {
     expect(calls.find(c => c.name === 'querySportRecords')?.args).toEqual({ startDate: '20251228', endDate: '20260103', limit: 50 });
     expect(calls.find(c => c.name === 'querySleepHrv')?.args).toEqual({ startDate: '20251228', endDate: '20260103', days: 7 });
     expect(calls.map(c => c.name)).not.toContain('createScheduledWorkout');
+    // COROS 2026-12-17: one queryEvoLab call per section; trainingLoad takes only days
+    expect(calls.filter(c => c.name === 'queryEvoLab').map(c => c.args)).toEqual([
+      { section: 'trainingLoad', days: 7 }, { section: 'recovery' }, { section: 'overview' },
+    ]);
+    expect(calls.map(c => c.name)).not.toContain('queryRestingHeartRate');
   });
 
   it('reports a tool error and a format change instead of hiding them', async () => {
     const pull = await pull_coros_week(fake_mcp({
       ...ALL,
-      queryRestingHeartRate: { text: 'rate limited', isError: true },
+      'queryEvoLab:recovery': { text: 'rate limited', isError: true },
       querySportRecords: { text: 'A brand new layout nobody has seen' },
     }), '2026-01-03');
     expect(pull.warnings).toEqual([
-      'queryRestingHeartRate: rate limited',
+      'queryEvoLab recovery: rate limited',
       'querySportRecords: text returned but nothing parsed (format change?): "A brand new layout nobody has seen"',
     ]);
   });
@@ -106,11 +112,11 @@ describe('pull_coros_week', () => {
   });
 
   it('keeps the other tools when one call throws, and names the tool that threw', async () => {
-    const pull = await pull_coros_week(fake_mcp_with(ALL, { throws: { queryRestingHeartRate: unknown_tool } }), '2026-01-03');
+    const pull = await pull_coros_week(fake_mcp_with(ALL, { throws: { querySleepHrv: unknown_tool } }), '2026-01-03');
     expect(pull.activities).toHaveLength(4);
-    expect(pull.days.find(d => d.date === '2026-01-02')).toMatchObject({ hrv_avg: 58, load_ratio: 1.13 });
-    expect(pull.days.find(d => d.date === '2026-01-02')?.resting_hr).toBeUndefined();
-    expect(pull.warnings).toEqual(['queryRestingHeartRate: McpError: MCP error -32602: Unknown tool: invalid_tool_name']);
+    expect(pull.days.find(d => d.date === '2026-01-02')).toMatchObject({ resting_hr: 47, load_ratio: 1.13 });
+    expect(pull.days.find(d => d.date === '2026-01-02')?.hrv_avg).toBeUndefined();
+    expect(pull.warnings).toEqual(['querySleepHrv: McpError: MCP error -32602: Unknown tool: invalid_tool_name']);
   });
 
   it('skips a tool COROS no longer offers and lists the new read tool names', async () => {
@@ -204,9 +210,9 @@ describe('fill_activity_details', () => {
     const first = await fill_activity_details(client, db);
     // 004 custom Sport(9806) is never asked; the 402 strength session gets the lap tool
     expect(calls.map(c => `${c.name} ${label_of(c)}`).sort()).toEqual([
-      'getActivityDetail 100000000000000002',
-      'getActivityDetail 100000000000000003',
       'queryActivityLapData 100000000000000001',
+      'queryActivitySummary 100000000000000002',
+      'queryActivitySummary 100000000000000003',
     ]);
     expect(calls.find(c => c.name === 'queryActivityLapData')?.args).toEqual({ labelId: '100000000000000001', sportType: 402 });
     expect(first).toEqual({ filled: 1, strength: 1, waiting: 0, warnings: [] });
@@ -250,8 +256,8 @@ describe('fill_activity_details', () => {
 
     const first = await fill_activity_details(client, db);
     expect(first.warnings).toEqual([
-      'getActivityDetail 100000000000000002: ride has no elevation line (format change?)',
-      'getActivityDetail: busy',
+      'queryActivitySummary 100000000000000002: ride has no elevation line (format change?)',
+      'queryActivitySummary: busy',
     ]);
 
     calls.length = 0;
@@ -323,18 +329,18 @@ describe('fill_activity_details', () => {
     const pull = await pull_coros_week(fake_mcp(ALL), '2026-01-03');
     await save_coros_activities(db, pull.activities);
     const calls: Array<{ name: string; args: unknown }> = [];
-    const replies = { getActivityDetail: { text: F.ACTIVITY_DETAIL }, queryActivityLapData: LAPS(F.STRENGTH_LAPS_HEAVY) };
+    const replies = { queryActivitySummary: { text: F.ACTIVITY_DETAIL }, queryActivityLapData: LAPS(F.STRENGTH_LAPS_HEAVY) };
 
-    const first = await fill_activity_details(fake_mcp_with(replies, { throws: { getActivityDetail: unknown_tool } }, calls), db);
-    expect(first.warnings).toEqual(['getActivityDetail: McpError: MCP error -32602: Unknown tool: invalid_tool_name']);
+    const first = await fill_activity_details(fake_mcp_with(replies, { throws: { queryActivitySummary: unknown_tool } }, calls), db);
+    expect(first.warnings).toEqual(['queryActivitySummary: McpError: MCP error -32602: Unknown tool: invalid_tool_name']);
     expect(first.strength).toBe(1);
     // Asked once, then left alone for the rest of this run
-    expect(calls.filter(c => c.name === 'getActivityDetail')).toHaveLength(1);
+    expect(calls.filter(c => c.name === 'queryActivitySummary')).toHaveLength(1);
 
     calls.length = 0;
     const second = await fill_activity_details(fake_mcp_with(replies, {}, calls), db);
     expect(second.warnings).toEqual([]);
-    expect(calls.map(c => c.name)).toEqual(['getActivityDetail', 'getActivityDetail']);
+    expect(calls.map(c => c.name)).toEqual(['queryActivitySummary', 'queryActivitySummary']);
   });
 
   it('does not ask for details with a tool COROS no longer offers', async () => {
@@ -344,11 +350,11 @@ describe('fill_activity_details', () => {
     await save_coros_activities(db, pull.activities);
     const calls: Array<{ name: string; args: unknown }> = [];
     const offered = new Set(COROS_READ_TOOLS.filter(t => t !== 'queryActivityLapData'));
-    const client = fake_mcp({ getActivityDetail: { text: F.ACTIVITY_DETAIL } }, calls);
+    const client = fake_mcp({ queryActivitySummary: { text: F.ACTIVITY_DETAIL } }, calls);
 
     const result = await fill_activity_details(client, db, offered);
     expect(result.warnings).toEqual(['queryActivityLapData: COROS no longer offers this tool']);
-    expect(calls.map(c => c.name)).toEqual(['getActivityDetail', 'getActivityDetail']);
+    expect(calls.map(c => c.name)).toEqual(['queryActivitySummary', 'queryActivitySummary']);
   });
 
   it('leaves the rest for the next run past the cap, oldest last, and says how many', async () => {
