@@ -16,8 +16,11 @@ interface Status {
   coros_connected: boolean
 }
 
-/** `refresh`: bump to reload, e.g. after the COROS pull that runs when the page opens. */
-export default function SyncStatus({ refresh = 0 }: { refresh?: number }) {
+/**
+ * `refresh`: bump to reload, e.g. after the COROS pull that runs when the page
+ * opens. `syncing`: that pull is running, so the last result would be stale.
+ */
+export default function SyncStatus({ refresh = 0, syncing = false }: { refresh?: number; syncing?: boolean }) {
   const [status, setStatus] = useState<Status | null>(null)
 
   useEffect(() => {
@@ -27,6 +30,14 @@ export default function SyncStatus({ refresh = 0 }: { refresh?: number }) {
       .catch(() => setStatus(null))
   }, [refresh])
 
+  if (syncing) {
+    return (
+      <p role="status" className="text-xs text-gray-500 mb-3 flex items-center gap-1.5">
+        <span className="inline-block w-1.5 h-1.5 rounded-full bg-gray-500 animate-pulse" aria-hidden="true" />
+        Syncing COROS...
+      </p>
+    )
+  }
   if (!status) return null
   const { health, coros_connected } = status
 

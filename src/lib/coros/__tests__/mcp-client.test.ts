@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { COROS_READ_TOOLS, call_coros_read_tool, is_read_tool } from '@/lib/coros/mcp-client';
+import { COROS_CALL_TIMEOUT_MS, COROS_READ_TOOLS, call_coros_read_tool, is_read_tool } from '@/lib/coros/mcp-client';
 
 describe('COROS read-only allowlist', () => {
   it('contains no write tools', () => {
@@ -24,6 +24,14 @@ describe('COROS read-only allowlist', () => {
     const client = { callTool: async (req: { name: string }) => ({ content: [{ type: 'text', text: req.name }] }) } as unknown as Client;
     const result = await call_coros_read_tool(client, 'querySleepOverview', {});
     expect(result.content[0]).toEqual({ type: 'text', text: 'querySleepOverview' });
+  });
+
+  it('gives each call a short timeout, so one slow call cannot use up the whole function', async () => {
+    let options: unknown;
+    const client = { callTool: async (_req: unknown, _schema: unknown, opts: unknown) => { options = opts; return { content: [] }; } } as unknown as Client;
+    await call_coros_read_tool(client, 'querySleepOverview', {});
+    expect(options).toEqual({ timeout: COROS_CALL_TIMEOUT_MS });
+    expect(COROS_CALL_TIMEOUT_MS).toBeLessThanOrEqual(15_000);
   });
 });
 

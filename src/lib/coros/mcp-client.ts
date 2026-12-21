@@ -115,10 +115,19 @@ export async function list_coros_tools(client: Client): Promise<Tool[]> {
   return tools;
 }
 
+/**
+ * Longest wait for one COROS call. The SDK default is 60 s, the whole of a
+ * Vercel function's time, so one slow call could stop the sync before it
+ * records anything.
+ */
+export const COROS_CALL_TIMEOUT_MS = 10_000;
+
 /** Call one allowlisted read tool. Anything else is refused before it reaches COROS. */
-export async function call_coros_read_tool(client: Client, name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+export async function call_coros_read_tool(
+  client: Client, name: string, args: Record<string, unknown>, timeout_ms: number = COROS_CALL_TIMEOUT_MS,
+): Promise<CallToolResult> {
   if (!is_read_tool(name)) throw new Error(`Tool not allowed: ${name}`);
-  return await client.callTool({ name, arguments: args }) as CallToolResult;
+  return await client.callTool({ name, arguments: args }, undefined, { timeout: timeout_ms }) as CallToolResult;
 }
 
 /** One-line, user-facing description of a COROS or OAuth failure. Never includes tokens. */

@@ -89,8 +89,8 @@ describe('pull_coros_week', () => {
       querySportRecords: { text: 'A brand new layout nobody has seen' },
     }), '2026-01-03');
     expect(pull.warnings).toEqual([
-      'queryEvoLab recovery: rate limited',
       'querySportRecords: text returned but nothing parsed (format change?): "A brand new layout nobody has seen"',
+      'queryEvoLab recovery: rate limited',
     ]);
   });
 
@@ -137,6 +137,19 @@ describe('pull_coros_week', () => {
     const pull = await pull_coros_week(fake_mcp_with(ALL, {}, calls), '2026-01-03');
     expect(calls.map(c => c.name)).toContain('querySportRecords');
     expect(pull.warnings).toEqual([]);
+  });
+
+  it('starts no call once out of time, and says what it skipped', async () => {
+    const calls: Array<{ name: string; args: unknown }> = [];
+    const pull = await pull_coros_week(fake_mcp(ALL, calls), '2026-01-03', Date.now() - 1);
+    expect(calls).toEqual([]);
+    expect(pull.warnings[0]).toBe('queryDailyHealthData: skipped, out of time (asked next sync)');
+  });
+
+  it('asks days, activities and weight before the extras', async () => {
+    const calls: Array<{ name: string; args: unknown }> = [];
+    await pull_coros_week(fake_mcp(ALL, calls), '2026-01-03');
+    expect(calls.map(c => c.name).slice(0, 3)).toEqual(['queryDailyHealthData', 'querySportRecords', 'queryUserInfo']);
   });
 
   it('passes a lapsed sign-in on, so the sync says to reconnect', async () => {
@@ -355,6 +368,13 @@ describe('fill_activity_details', () => {
     const result = await fill_activity_details(client, db, offered);
     expect(result.warnings).toEqual(['queryActivityLapData: COROS no longer offers this tool']);
     expect(calls.map(c => c.name)).toEqual(['queryActivitySummary', 'queryActivitySummary']);
+  });
+
+  it('leaves every activity for the next run once out of time', async () => {
+    const { fill_activity_details, db, client, calls } = await setup(() => ({ text: F.ACTIVITY_DETAIL }));
+    const result = await fill_activity_details(client, db, null, Date.now() - 1);
+    expect(calls).toEqual([]);
+    expect(result).toEqual({ filled: 0, strength: 0, waiting: 3, warnings: [] });
   });
 
   it('leaves the rest for the next run past the cap, oldest last, and says how many', async () => {
