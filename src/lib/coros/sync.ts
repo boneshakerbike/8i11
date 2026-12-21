@@ -106,8 +106,20 @@ export function new_tool_names(offered: Set<string> | null): string | null {
   return `new COROS read tools: ${fresh.slice(0, MAX_NEW_NAMES).join(', ')}${more}`;
 }
 
-/** Call the read tools and parse them. `today` is YYYY-MM-DD in Mountain Time. */
-export async function pull_coros_week(client: McpClient, today: string): Promise<CorosPull> {
+/**
+ * How long one COROS sync may keep starting calls. The routes that sync have
+ * 60 s in all (the daily job also syncs Oura and trends in that time), and
+ * each call can take up to COROS_CALL_TIMEOUT_MS, so new calls stop here and
+ * what is left waits for the next sync.
+ */
+export const COROS_TIME_BUDGET_MS = 30_000;
+
+/**
+ * Call the read tools and parse them. `today` is YYYY-MM-DD in Mountain Time.
+ * No call starts after `deadline` (ms since epoch); a skipped one is a warning.
+ * Days, activities and weight are asked first, since they matter most.
+ */
+export async function pull_coros_week(client: McpClient, today: string, deadline = Infinity): Promise<CorosPull> {
   const start = compact(shift_date(today, 6));
   const end = compact(today);
   const warnings: string[] = [];
@@ -123,6 +135,10 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
   async function read<T>(
     tool: CorosReadTool, args: Record<string, unknown>, parse: (text: string) => T, count: (v: T) => number, label: string = tool,
   ): Promise<T | null> {
+    if (Date.now() > deadline) {
+      warnings.push(`${label}: skipped, out of time (asked next sync)`);
+      return null;
+    }
     const call = await try_read_tool(client, offered, tool, args, label);
     if ('warning' in call) {
       warnings.push(call.warning);
@@ -151,6 +167,8 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
     // A day without a reading leaves an earlier value alone
     if (resting_hr != null) day(h.date).resting_hr = resting_hr;
   }
+  const activities = await read('querySportRecords', { startDate: start, endDate: end, limit: 50 }, parse_sport_records, len) ?? [];
+  const weight_lbs = await read('queryUserInfo', {}, parse_user_weight, one);
   for (const h of await read('querySleepHrv', { startDate: start, endDate: end, days: 7 }, parse_sleep_hrv, len) ?? []) {
     Object.assign(day(h.date), { hrv_avg: h.hrv_avg, hrv_status: h.status, hrv_baseline: h.baseline });
   }
@@ -163,9 +181,6 @@ export async function pull_coros_week(client: McpClient, today: string): Promise
   if (recovery) Object.assign(day(today), { recovery_pct: recovery.recovery_pct, recovery_level: recovery.level });
   const fitness = await read('queryEvoLab', { section: 'overview' }, parse_fitness, one, 'queryEvoLab overview');
   if (fitness) day(today).vo2max = fitness.vo2max;
-
-  const activities = await read('querySportRecords', { startDate: start, endDate: end, limit: 50 }, parse_sport_records, len) ?? [];
-  const weight_lbs = await read('queryUserInfo', {}, parse_user_weight, one);
 
   const renamed = new_tool_names(offered);
   if (renamed) warnings.push(renamed);
@@ -185,19 +200,24 @@ const RIDE_TYPES = new Set([200, 202, 203, 204, 205]);
  * (its exercises, to tell heavy lifting from mobility). Each activity is
  * marked fetched after a successful call, found or not, so it is not asked
  * again every day. A failed call is retried on the next run. Past the per-run
- * cap, the rest wait for the next run and `waiting` says how many. A tool that
- * is gone or throws is reported once and not asked again this run, so the
- * other tool's activities still fill in.
+ * cap or past `deadline`, the rest wait for the next run and `waiting` says
+ * how many. A tool that is gone or throws is reported once and not asked
+ * again this run, so the other tool's activities still fill in.
  */
 export async function fill_activity_details(
-  client: McpClient, db: LibsqlClient, offered: Set<string> | null = null,
+  client: McpClient, db: LibsqlClient, offered: Set<string> | null = null, deadline = Infinity,
 ): Promise<{ filled: number; strength: number; waiting: number; warnings: string[] }> {
   const warnings: string[] = [];
   const broken = new Set<CorosReadTool>();
   let filled = 0;
   let strength = 0;
   const queue = await activities_needing_detail(db);
-  for (const a of queue.slice(0, MAX_DETAIL_CALLS)) {
+  const batch = queue.slice(0, MAX_DETAIL_CALLS);
+  let considered = 0;
+  for (const a of batch) {
+    // Out of time: the rest are asked next sync, counted in `waiting`
+    if (Date.now() > deadline) break;
+    considered++;
     const is_strength = a.sport_type === STRENGTH_SPORT_TYPE;
     const tool = is_strength ? 'queryActivityLapData' : 'queryActivitySummary';
     if (broken.has(tool)) continue;
@@ -229,7 +249,7 @@ export async function fill_activity_details(
     else if (RIDE_TYPES.has(a.sport_type)) warnings.push(`queryActivitySummary ${a.label_id}: ride has no elevation line (format change?)`);
     await save_activity_detail(db, a.label_id, detail);
   }
-  return { filled, strength, waiting: Math.max(0, queue.length - MAX_DETAIL_CALLS), warnings };
+  return { filled, strength, waiting: queue.length - considered, warnings };
 }
 
 /** Pull and store. Never throws: the result says what happened. */
@@ -240,8 +260,9 @@ export async function sync_coros(db: LibsqlClient, origin: string, today: string
     if (!(await coros_connection_status(origin)).connected) {
       return { step: 'coros', ok: false, detail: 'COROS is not connected (open COROS, then Connect COROS)' };
     }
+    const deadline = Date.now() + COROS_TIME_BUDGET_MS;
     const outcome = await with_coros(origin, async client => {
-      const pull = await pull_coros_week(client, today);
+      const pull = await pull_coros_week(client, today, deadline);
       const days = await save_coros_days(db, pull.days);
       const activities = await save_coros_activities(db, pull.activities);
       const weight_warnings: string[] = [];
@@ -253,7 +274,7 @@ export async function sync_coros(db: LibsqlClient, origin: string, today: string
           weight_warnings.push(`weight not saved: ${err instanceof Error ? err.message.slice(0, 120) : String(err)}`);
         }
       }
-      const details = await fill_activity_details(client, db, pull.offered);
+      const details = await fill_activity_details(client, db, pull.offered, deadline);
       return {
         days, activities, weight_saved, weight: pull.weight_lbs, details,
         warnings: [...pull.warnings, ...weight_warnings, ...details.warnings],

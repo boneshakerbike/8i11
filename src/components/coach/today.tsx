@@ -83,6 +83,8 @@ export default function CoachToday() {
   const chatEndRef = useRef<HTMLDivElement>(null);
   // Bumped after each COROS sync so the weekly box re-reads what was saved
   const [corosVersion, setCorosVersion] = useState(0);
+  // The COROS pull on open is running: the status line says so instead of the last result
+  const [corosSyncing, setCorosSyncing] = useState(true);
 
   // Day boundary is Mountain Time regardless of where the client runs
   const dateStr = mt_date_str();
@@ -99,9 +101,13 @@ export default function CoachToday() {
       .then((data: { weight?: { value: number; stale: boolean } | null }) => {
         const w = data?.weight;
         if (w) setMetrics(prev => (prev ? { ...prev, weight: w.value, weight_stale: w.stale } : prev));
-        setCorosVersion(v => v + 1);
       })
-      .catch(() => {});
+      .catch(() => {})
+      // Reload the status line and the week whether the pull worked or not
+      .finally(() => {
+        setCorosSyncing(false);
+        setCorosVersion(v => v + 1);
+      });
   }, []);
 
   // Hydrate manual-input draft from sessionStorage so refreshes don't lose in-progress entries
@@ -527,7 +533,7 @@ export default function CoachToday() {
           </div>
         </div>
 
-        <SyncStatus refresh={corosVersion} />
+        <SyncStatus refresh={corosVersion} syncing={corosSyncing} />
         <WeeklyScorecard refresh={corosVersion} />
         <StrengthLog refresh={corosVersion} onChange={() => setCorosVersion(v => v + 1)} />
 
