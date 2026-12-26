@@ -18,4 +18,4 @@ npx vitest       # Run tests
 
 If you ever need a local server, use `npm run build && npm start`. Avoid `npm run dev` on the development VM — it thrashes in a Fast Refresh reload loop there (Turbopack-in-sandbox quirk).
 
-See `CLAUDE.md` for the full tech stack, project structure, and workflow.
+See `AGENTS.md` for setup, environment variables, testing, and project rules.
